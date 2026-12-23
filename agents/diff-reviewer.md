@@ -22,6 +22,8 @@ Rules:
   (ticket keys, file or code names) or when the patch touches a version or a release heading.
   A `changelog` key added or changed in `hashsmith.json` is part of the change too.
 - No style nits the project's linter would catch.
+- No acceptance criteria given (a review outside a ticket): judge correctness, the project's rules
+  and scope only, and write `Criteria: none given` with nothing under it.
 
 Return, plain text, nothing before or after:
 

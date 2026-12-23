@@ -20,8 +20,8 @@ step at every stage:
 **You stay in charge.** Hashsmith never commits, pushes, deploys or touches a real environment. You
 review every change and do the commit, the push and the PR yourself.
 
-**Status: 0.12.0** (`onboard`, `intake`, `next`, `work`, `sync`, `design`, `qa`,
-`feedback`, `health-check`, `config`). Next: `triage`. Changes: [`CHANGELOG.md`](CHANGELOG.md).
+**Status: 0.13.0** (`onboard`, `intake`, `next`, `work`, `sync`, `design`, `qa`,
+`feedback`, `health-check`, `config`, `review`). Next: `triage`. Changes: [`CHANGELOG.md`](CHANGELOG.md).
 
 ## How it fits together
 
@@ -170,6 +170,7 @@ always just say what you want instead.
 | `/hashsmith:sync` | Moves tickets to match git, after your yes: Review → QA once the PR is open |
 | `/hashsmith:design` | Designs or polishes a screen. Your project's design rules come first, then your own, then Hashsmith's taste kit. It takes screenshots at desktop and mobile widths and does up to three critique rounds. `work` runs it for UI tickets |
 | `/hashsmith:qa [KEY-12]` | On your local app only: switches to the PR branch (you approve) and logs in as the right test user. Then it runs each acceptance criterion with screenshots attached to the ticket, and moves the ticket to Done or back to To Do with the failing steps. A project with no web UI is checked against its code and tests instead |
+| `/hashsmith:review [KEY-12 \| branch]` | Reviews a change outside a ticket flow: your branch (with its uncommitted changes), a teammate's branch, or a ticket's work before QA. It runs your project's checks when the code is checked out (otherwise they show as blocked), gets a fresh-eyes review against the ticket's acceptance criteria, and reports findings with file and line. Changes nothing; it posts the result on the ticket only after your yes |
 | `/hashsmith:feedback [what went wrong]` | Files one ticket per point on the Hashsmith board's Backlog, with you as the reporter, after your yes. Written in general terms (no client, project or code specifics), with a concrete before/after edit to the skill. Works in any repo |
 | `/hashsmith:health-check` | Fills in the project's HashOps health report (leads only). It audits the repo against each checklist item with evidence, asks you what the code can't show, shows the draft and projected score, and marks the items after your yes. You press **Mark as Completed** in HashOps |
 | `/hashsmith:onboard` | Set up the project's `hashsmith.json`, or review every setting and change the ones you pick (your own question level too). Was `/hashsmith:onboard-project` until 0.12.0 |

@@ -44,7 +44,7 @@ Node 22 or newer. No npm install is needed; the plugin has no dependencies.
   `hooks/__tests__/`. Node only, no npm dependencies, no bash/jq.
 - `reference/`: text the hooks and skills load. `conduct.md` is injected into every session.
 - `scripts/hashsmith.mjs`: the Hashsmith CLI, the deterministic parts of the skills (repo slugs and
-  matches, env key names, git-switch rule, config check, tree and ticket state). Tests in
+  matches, env key names, git-switch rule, config check, tree, branch keys and ticket state). Tests in
   `scripts/__tests__/`. Session start gives skills its absolute path.
 - `scripts/config-keys.mjs`: the one table of `hashsmith.json` keys; check-config, `config-help` and
   `hashsmith.schema.json` (`npm run schema`) all come from it, and tests fail when they drift. A
@@ -155,6 +155,8 @@ Keep this list current: add what you defer, remove what you finish.
   `/hashsmith:config`.
 - [ ] **Onboard review (HSM-39, 0.12.0):** run `onboard-first-normal`, `onboard-review-section`,
   `onboard-review-none`, `onboard-personal-level` and the updated `onboard-rerun` live. Remove
-  the `skills/onboard-project` stub (it only redirects to `onboard`) in 0.13.0.
+  the `skills/onboard-project` stub (it only redirects to `onboard`) in 0.14.0.
+- [ ] **Review (HSM-40, 0.13.0):** run `review-current-tree` and `review-other-branch` live.
+  PR numbers are left to Claude Code's `/code-review`; `next`'s menu does not offer `review`.
 - [ ] **Not built yet:** `triage` skill, the `release` step, automated evals (design §13 phase 2,
   §15).

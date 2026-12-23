@@ -13,6 +13,7 @@
 //   check-config         validate hashsmith.json (exit 1 when invalid); --stdin: proposed content instead, with
 //                        the changes it makes (key: old → new); --personal: ~/.hashsmith/settings.json the same way
 //   tree                 working-tree state and current branch
+//   branch-keys [NAME]   the ticket keys an ai/* branch name carries (default: the checked-out branch), this project's and others'
 //   ticket-state KEY...  each ticket's ai/* branch (local or on origin) and PR, mapped to the design §4 states;
 //                        with no branch, commits carrying the key on repo.base_branch (base-pushed / base-local)
 //   handoff-patch KEY... each ticket's newest saved base- or other-branch patch under ~/.hashsmith, and its branch
@@ -778,10 +779,13 @@ export function changelogCheck(type, patch, path, { key = null, fileText = null 
 /** The ai/* branches carrying this ticket key in their leading key segment: ai/KEY-12-KEY-15-slug
  *  carries KEY-12 and KEY-15; ai/KEY-3-fix-KEY-12-x carries only KEY-3; KEY-1 never matches KEY-12. */
 export function branchesForKey(branches, key) {
-  return branches.filter(b => {
-    const lead = /^ai\/((?:[A-Z0-9]+-\d+(?:-|$))+)/.exec(b)?.[1] ?? "";
-    return [...lead.matchAll(/([A-Z0-9]+-\d+)/g)].some(m => m[1] === key);
-  });
+  return branches.filter(b => branchKeys(b).includes(key));
+}
+
+/** The ticket keys an ai/* branch name carries in its leading key segment, in order. */
+export function branchKeys(branch) {
+  const lead = /^ai\/((?:[A-Z0-9]+-\d+(?:-|$))+)/.exec(branch ?? "")?.[1] ?? "";
+  return [...lead.matchAll(/([A-Z0-9]+-\d+)/g)].map(m => m[1]);
 }
 
 /** Design §4: a ticket's state from its branch and PR. */
@@ -1200,6 +1204,14 @@ const COMMANDS = {
     return { ...effectiveSettings(tryJson("hashsmith.json"), tryJson(personal), personal), personal_file: personal };
   },
   tree: () => ({ ...treeState(raw("git", ["status", "--porcelain", "-z"])), branch: sh("git", ["branch", "--show-current"]) }),
+  // A branch's ticket keys (review): this project's, and any other project's, never guessed.
+  "branch-keys": ([name]) => {
+    const branch = name ?? sh("git", ["branch", "--show-current"]);
+    const key = tryJson("hashsmith.json")?.hashops?.project_key;
+    const keys = branchKeys(branch);
+    const ours = k => isStr(key) && key !== "" && k.startsWith(`${key}-`);
+    return { branch, keys: keys.filter(ours), other_keys: keys.filter(k => !ours(k)) };
+  },
   "ticket-state": keys => {
     // Remote branches count too: a teammate's handoff branch exists here only as origin/ai/… .
     const refs = prefix => sh("git", ["for-each-ref", "--format=%(refname:short)", prefix]).split("\n").filter(Boolean);

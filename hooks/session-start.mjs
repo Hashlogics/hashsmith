@@ -12,7 +12,7 @@ const read = rel => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
 const SEEN = join(homedir(), ".hashsmith", "last_seen_version");
 const CLI = fileURLToPath(new URL("../scripts/hashsmith.mjs", import.meta.url));
 const WORKSPACE_GUIDE = fileURLToPath(new URL("../reference/workspace.md", import.meta.url));
-const CLI_COMMANDS = "repo-slug, project-candidates, lists-before-todo, repo-match, env-keys, git-switch, check-config, tree, ticket-state, handoff-patch, feedback-target, changelog, changelog-check, settings, config-help";
+const CLI_COMMANDS = "repo-slug, project-candidates, lists-before-todo, repo-match, env-keys, git-switch, check-config, tree, branch-keys, ticket-state, handoff-patch, feedback-target, changelog, changelog-check, settings, config-help";
 
 const newer = (a, b) => {
   const [x, y] = [a, b].map(v => v.split(".").map(Number));

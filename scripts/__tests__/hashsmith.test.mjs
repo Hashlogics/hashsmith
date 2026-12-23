@@ -662,6 +662,23 @@ describe("branches and ticket state", () => {
   it("matches a key only in the branch's leading key segment, not in the slug", () => {
     assert.deepEqual(branchesForKey(["ai/ACME-3-fix-ACME-12-regression", "ai/ACME-12-x"], "ACME-12"), ["ai/ACME-12-x"]);
   });
+  it("branchKeys reads the ticket keys an ai/* branch name carries, in its leading key segment only", () => {
+    assert.deepEqual(cli.branchKeys("ai/ACME-12-ACME-15-csv-export"), ["ACME-12", "ACME-15"]);
+    assert.deepEqual(cli.branchKeys("ai/ACME-3-fix-ACME-12-regression"), ["ACME-3"]);
+    assert.deepEqual(cli.branchKeys("ai/ACME-7"), ["ACME-7"]);
+    for (const b of ["feature/ACME-12-x", "main", "", "ai/fix-ACME-12", null]) assert.deepEqual(cli.branchKeys(b), []);
+  });
+  it("branch-keys splits a branch's keys into this project's and others', defaulting to the checked-out branch", () => {
+    const dir = fixtureRepo();
+    writeFileSync(join(dir, "hashsmith.json"), JSON.stringify({ hashops: { project_key: "ACME" } }));
+    const run = args => spawnSync(process.execPath, [CLI, "branch-keys", ...args], { cwd: dir, encoding: "utf8" });
+    const named = run(["ai/ACME-12-OTHER-4-x"]);
+    assert.equal(named.status, 0, named.stderr);
+    assert.deepEqual(JSON.parse(named.stdout), { branch: "ai/ACME-12-OTHER-4-x", keys: ["ACME-12"], other_keys: ["OTHER-4"] });
+    writeFileSync(join(dir, ".git/HEAD"), "ref: refs/heads/ai/ACME-9-y\n");
+    assert.deepEqual(JSON.parse(run([]).stdout), { branch: "ai/ACME-9-y", keys: ["ACME-9"], other_keys: [] });
+    assert.deepEqual(JSON.parse(run(["feature/x"]).stdout), { branch: "feature/x", keys: [], other_keys: [] });
+  });
   it("across several branches, reports the furthest-along state and flags the ambiguity", () => {
     const r = cli.ticketStateFor([
       { branch: "ai/ACME-12-b", pr: null },

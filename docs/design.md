@@ -94,6 +94,7 @@ hashsmith/
 │   ├── sync/SKILL.md
 │   ├── qa/SKILL.md
 │   ├── triage/SKILL.md
+│   ├── review/SKILL.md         read-only review of a branch or a ticket's work, outside a ticket flow
 │   └── feedback/SKILL.md
 ├── agents/
 │   ├── code-investigator.md    read-only code research for intake and triage
@@ -727,6 +728,29 @@ source (`team`, `personal`, `default`, `unset`), allowed values, default and wha
 then the learned keys with their why, how to set a personal value, and the schema command for
 editors. When an essential key (`version`, `hashops.*`) is missing or the file is invalid, it proposes `onboard`. It
 works in any repository, onboarded or not, and at a workspace root on the root's file.
+
+### `review`
+
+**Use when:** the developer wants a change reviewed outside a ticket flow: their own branch, a
+teammate's, a ticket's work before QA, or a change Hashsmith did not write (decided 2026-11-26,
+HSM-40). `/hashsmith:review [KEY-12 | branch]`; no argument means the checked-out branch.
+
+It builds the patch outside the repo (`~/.hashsmith/projects/<KEY>/reviews/`), the way `work`'s
+handoff does for the checked-out branch (commits off the base, uncommitted and untracked files)
+and as `qa` code mode does for a ticket's base-branch commits; another branch is
+`origin/<base>...<branch>`. It runs the project's check chain and Sonar in the
+verification report's order, gives a `diff-reviewer` only the patch and the ticket's criteria (or
+none), checks its critical and important findings itself, and reports red, "not verified"
+(something blocked, nothing red) or green, with path:line evidence. Read-only: no fix, no move, no switch; with a ticket it offers a "Review
+(Hashsmith)" comment after a yes.
+
+**Decisions.** A branch that is not checked out gets a diff-only review: Hashsmith may switch
+only to `ai/*` branches (§9), and checks run on the working tree, so they are reported blocked
+with "switch to it and run review again", never pass, and its code is read at the branch's ref
+(`git show`), never from the working tree. `next`'s menu does not offer it: the menu
+comes from the board, and a review has no board state. PR numbers are out of scope: Claude
+Code's own `/code-review` takes them; what `review` adds is the ticket's criteria before QA
+without moving the card, and the project's own checks on any change.
 
 ## 7. Ticket template
 

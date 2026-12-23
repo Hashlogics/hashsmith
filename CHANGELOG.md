@@ -4,6 +4,13 @@ Newest first. Each release is a `## <version> — <date>` section; the session-s
 teammates the sections newer than the last version they saw, so write them for developers, in
 two or three lines each.
 
+## 0.13.0 — 2026-12-23
+
+- New `/hashsmith:review [KEY-12 | branch]`: a read-only review of your branch, a teammate's, or a
+  ticket's work before QA. It runs the project's checks (on checked-out code; another branch is
+  reviewed from its diff, checks blocked) and the fresh-eyes reviewer against the ticket's
+  criteria, and reports findings with file and line. It fixes and moves nothing.
+
 ## 0.12.0 — 2026-11-20
 
 - `/hashsmith:onboard-project` is now `/hashsmith:onboard` (the old name still works for one

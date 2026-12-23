@@ -24,7 +24,8 @@ developer's Claude Code session, on their machine, with their own HashOps and Gi
 │  └─ MCP servers                hashops (HTTP + OAuth), playwright (npx)      │
 │                                                                              │
 │  project repo:  code, its CLAUDE.md and skills, hashsmith.json (committed)   │
-│  ~/.hashsmith/: last_seen_version, projects/<KEY>/{handoffs,design,qa}/,     │
+│  ~/.hashsmith/: last_seen_version, projects/<KEY>/{handoffs,design,qa,       │
+│                 reviews}/,                                                   │
 │                 pins/<session>.json                                          │
 └──────────────────────────────────────────────────────────────────────────────┘
           │ MCP over HTTPS, as the developer          │ gh CLI
@@ -122,13 +123,14 @@ repository's own handoff folder.
 | --- | --- | --- |
 | `repo-slug` (JSON array of link URLs on stdin) | `origin`, a slug per URL, and `matches` | `onboard` |
 | `project-candidates` (JSON array of `list_my_projects` rows on stdin) | `probes` (the folder and origin repo names) and up to five `candidates` named like them, exact before partial | `onboard` |
-| `repo-match` (the ticket's tags on stdin) | its `repo:` names, `match` (this repository, others, or null for none) and `others`; at a workspace root, the `repositories` they name, the `unknown` ones and the `ambiguous` ones (naming several) | `work` (assessment) |
+| `repo-match` (the ticket's tags on stdin) | its `repo:` names, `match` (this repository, others, or null for none) and `others`; at a workspace root, the `repositories` they name, the `unknown` ones and the `ambiguous` ones (naming several) | `work` (assessment), `review` (workspace) |
 | `lists-before-todo` (`get_board`'s lists on stdin) | the active lists before To Do in board order (Backlog, Icebox: any name), not mapped in `hashops.lists` | `next` |
 | `env-keys` | `.env.example` key names that the local env files lack (names only, never values) | `onboard` |
 | `git-switch` | how the project's settings treat `git switch` | `onboard` |
 | `check-config` | `hashsmith.json` errors (exit 1 when invalid): unknown keys in any section with the key they likely meant, and where a file stops being JSON (line and column, or conflict-marker lines); at a workspace root, also each listed path and repository file. `--stdin`: proposed content instead, writing nothing, with its `changes` (`key: old → new`); `--personal`: `~/.hashsmith/settings.json`, or content proposed for it, refused while the file there is unreadable | every skill, first; `onboard` before each write |
-| `tree` | clean flag, changed paths, current branch | `work`, `qa`, `next` |
-| `ticket-state KEY…` | per key: `ai/*` branch(es), the PR from `gh`, and the §4 state; with no branch, `base` (the newest commit carrying the key on `origin/<base_branch>` and on the local base, plus `pushed_commits`: every pushed one still delivering, oldest first; `reverted` when a revert cancels them) and `base-pushed` / `base-local`; an `ai/*` branch with no PR, no work of its own and cut before a pushed base commit gives way to it (`stale_branch`) | `sync`, `next`, `qa` |
+| `tree` | clean flag, changed paths, current branch | `work`, `qa`, `next`, `review` |
+| `branch-keys [NAME]` | the ticket keys an `ai/*` branch name carries in its leading key segment (default: the checked-out branch): `keys` (this project's) and `other_keys` | `review` |
+| `ticket-state KEY…` | per key: `ai/*` branch(es), the PR from `gh`, and the §4 state; with no branch, `base` (the newest commit carrying the key on `origin/<base_branch>` and on the local base, plus `pushed_commits`: every pushed one still delivering, oldest first; `reverted` when a revert cancels them) and `base-pushed` / `base-local`; an `ai/*` branch with no PR, no work of its own and cut before a pushed base commit gives way to it (`stale_branch`) | `sync`, `next`, `qa`, `review` |
 | `handoff-patch KEY…` | per key: the newest saved base- or other-branch patch under `~/.hashsmith/projects/<project_key>/handoffs/` (never an `ai/*` branch's), its `branch` (`/` as `-`), `current` (made on the checked-out branch) and `on_base` (made on `repo.base_branch`), or null | `sync` |
 | `changelog` | the changelog `mode` and `path` to use (stored, else detected from the repo's root files, `package.json` and workflows; tool and file names only), the `generator`, `ask` (nothing stored or found) and `changed` (write it to `hashsmith.json`) | `onboard`, `work` |
 | `changelog-check TYPE` (the handoff patch on stdin) | in `write` mode: `needs_entry` and `heading` for the commit type, `missing_entry`, and `problems` (ticket keys, file names or code in an entry, a release heading added or a section heading removed in the changelog, a changed `version` in the root `package.json`) | `work` |
@@ -164,7 +166,7 @@ they are read from stdin and never placed on a shell command line.
 | A ticket's stage | the board list it is in | the skills, via `move_task`, after a yes |
 | What happened to a ticket | its HashOps comments: plan, handoff, QA report | `work`, `qa` |
 | Whether the developer accepted the work | git: the `ai/KEY-12-slug` branch and its PR | the developer; read by `sync` |
-| Saved handoff patches, design and QA screenshots | `~/.hashsmith/projects/<KEY>/` (in a workspace, patches under `handoffs/<repository>/`) | `work`, `design`, `qa` |
+| Saved handoff and review patches, design and QA screenshots | `~/.hashsmith/projects/<KEY>/` (in a workspace, patches under `handoffs/<repository>/` and `reviews/<repository>/`) | `work`, `review`, `design`, `qa` |
 | Last plugin version this person saw | `~/.hashsmith/last_seen_version` | `session-start.mjs` |
 
 There is no Hashsmith database. The board and git are the source of truth, which is why `sync`

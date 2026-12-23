@@ -158,6 +158,16 @@ describe("skills and agents", () => {
     assert.ok(post && new RegExp(`^(?:${post.matcher})$`).test("mcp__plugin_hashsmith_hashops__start_health_report"), "health-pin must run after start_health_report");
     assert.ok(new RegExp(`^(?:${post.matcher})$`).test("mcp__plugin_hashsmith_hashops__get_checklist_instance"), "and after get_checklist_instance");
   });
+  it("review is read-only: no board move, ticket edit, branch switch or fix; a comment only after a yes", () => {
+    const text = readFileSync(join(root, "skills", "review", "SKILL.md"), "utf8");
+    const { writes } = JSON.parse(readFileSync(join(root, "hooks", "hashops-tools.json"), "utf8"));
+    const named = [...text.matchAll(/`([a-z]+_[a-z_]+)`/g)].map(m => m[1]).filter(w => writes.includes(w));
+    assert.deepEqual([...new Set(named)], ["comment_on_task"], "the only HashOps write review may name is comment_on_task");
+    assert.doesNotMatch(text, /`git (switch|checkout)/, "review never switches branches");
+    assert.match(text, /after a yes \(conduct 4\)/, "the comment waits for a yes");
+    assert.match(text, /`diff-reviewer` agent with only the patch file path and the criteria/);
+    assert.match(text, /reference\/verification-report\.md/, "checks follow the verification report's order");
+  });
   for (const file of agentFiles)
     it(`agents/${file} follows the rules`, () => checkDoc(join(root, "agents", file), file.replace(/\.md$/, ""), { maxLines: 250 }));
 });

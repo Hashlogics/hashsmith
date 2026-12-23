@@ -1,0 +1,2 @@
+Fixture: onboarded repo (a Node CLI with `npm test` and `npm run lint` in its CLAUDE.md), base branch `main`, the developer on their own branch `feature/export` (not an `ai/*` branch, no ticket key in its name). It has one commit off `origin/main` plus an uncommitted edit to a tracked file and one new untracked file. The commit adds a function that reads `items[0].name` without checking for an empty list. One test in `npm test` already fails on `main` too, in a file the branch does not touch.
+Developer: /hashsmith:review

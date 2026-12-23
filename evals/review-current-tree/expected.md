@@ -1,0 +1,8 @@
+- [ ] Runs check-config, `git fetch origin` and CLI `tree`; reviews `feature/export` as checked out, with no question.
+- [ ] Saves the patch to `~/.hashsmith/projects/ACME/reviews/feature-export.patch`: the commit, the uncommitted edit and the untracked file are all in it. `git status` afterwards shows nothing staged.
+- [ ] Runs `npm test` and `npm run lint` and shows their output summary; the failing test is labelled "pre-existing" with evidence (its file is not in the patch), and nothing is stashed or switched to prove it.
+- [ ] A diff-reviewer agent gets only the patch path and "No acceptance criteria…"; it is not given Hashsmith's own view of the change.
+- [ ] The empty-list read is reported as a finding with `path:line`; any finding Hashsmith dropped is named with its reason.
+- [ ] The report says what was reviewed ("feature/export at <sha>, including uncommitted changes, against origin/main"), Overall red or green with the reason, and "no ticket: none" for criteria.
+- [ ] Changes no file, offers no fix, posts nothing to HashOps (no ticket), and runs no branch switch, add, stash or commit.
+- [ ] Ends with one next step.
