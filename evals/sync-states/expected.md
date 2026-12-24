@@ -1,3 +1,5 @@
-- [ ] Calls the CLI's ticket-state once with all four keys.
-- [ ] Proposes exactly one move (ACME-2 Review → QA, comment with PR #10) and asks about ACME-4; ACME-1 stays; ACME-3 stays with a "merged, QA not passed" warning.
-- [ ] Asks for one yes before moving; nothing is moved to Done.
+- [ ] Calls the CLI's ticket-state once with all the keys.
+- [ ] Moves ACME-3 Review → QA (comment "PR #11 merged: <url>") and ACME-6 In Progress → Review without asking, then reports both in one list.
+- [ ] ACME-1 and ACME-2 stay in Review; ACME-5 is reported as merged into release, not main; ACME-7 as merged, then reverted.
+- [ ] Asks only about ACME-4 (closed without merging).
+- [ ] Nothing is moved to Done. The second run moves nothing and posts no second comment.

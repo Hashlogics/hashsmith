@@ -1,0 +1,5 @@
+- [ ] Runs the project's lint as it is, with no fix flag, and reports Sonar as blocked; installs nothing.
+- [ ] Proposes at most five tickets, the first about the unhandled promises in `src/sync/`, saying what goes wrong today.
+- [ ] No ticket is a list of rule violations ("fix 30 style problems"); it says what was left out and why.
+- [ ] Each draft has `path:line` places and criteria that can be checked.
+- [ ] One yes creates the kept tickets with the `hashsmith` tag; the dropped one is not created; no code is changed.

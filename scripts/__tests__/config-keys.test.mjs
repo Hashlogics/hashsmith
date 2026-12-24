@@ -7,8 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { CONFIG_KEYS, configSchema, ONBOARD_WAYS } from "../config-keys.mjs";
-import { checkConfig, checkWorkspace, closestKey, configHelp, effectiveSettings, jsonProblem } from "../hashsmith.mjs";
+import { CONFIG_KEYS, configSchema, ONBOARD_WAYS, TOPICS } from "../config-keys.mjs";
+import { checkConfig, checkWorkspace, closestKey, configHelp, configShow, jsonProblem, retiredNotices } from "../hashsmith.mjs";
 
 const CLI = fileURLToPath(new URL("../hashsmith.mjs", import.meta.url));
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -29,7 +29,6 @@ const valid = () => ({
   changelog: { mode: "write", path: "CHANGELOG.md" },
   intake: { processed_meetings: [] },
   learned: { qa_login_route: { value: "/login", why: "QA starts here", source: "the auth route", added: "2026-10-28" } },
-  preferences: { questions: "detailed" },
 });
 const workspace = () => ({ version: 1, hashops: hashops(), repositories: { api: { path: "acme-api" }, web: { path: "apps/web" } } });
 const setAt = (obj, key, v) => {
@@ -48,11 +47,10 @@ function fixtureRepo(dir = mkdtempSync(join(tmpdir(), "hashsmith-repo-"))) {
 }
 
 describe("the key table", () => {
-  it("every row is complete: one line on what it does, a scope, the files that hold it", () => {
+  it("every row is complete: one line on what it does, the files that hold it", () => {
     for (const r of CONFIG_KEYS) {
       assert.match(r.key, /^[a-z_]+(\.([a-z_]+|<name>))*$/, r.key);
       assert.match(r.about, /^[A-Z][^\n]*\.$/, `${r.key}: about must be one sentence`);
-      assert.ok(["team", "personal"].includes(r.scope), `${r.key}: scope`);
       assert.ok(r.files.length && r.files.every(f => ["repository", "workspace"].includes(f)), `${r.key}: files`);
       assert.ok(Array.isArray(r.values) ? r.values.length > 0 : typeof r.values === "string" && r.values, `${r.key}: values`);
       if (r.default === null) assert.ok(typeof r.unset === "string" && r.unset, `${r.key}: says what happens when unset`);
@@ -61,15 +59,9 @@ describe("the key table", () => {
     }
     assert.equal(new Set(CONFIG_KEYS.map(r => r.key)).size, CONFIG_KEYS.length, "no key twice");
   });
-  it("only preferences take a personal value, and their default is effectiveSettings'", () => {
-    for (const r of CONFIG_KEYS) assert.equal(r.scope === "personal", r.key.startsWith("preferences."), r.key);
-    for (const r of CONFIG_KEYS.filter(r => r.scope === "personal"))
-      assert.equal(effectiveSettings(null, null)[r.key.split(".")[1]].value, r.default, r.key);
-  });
   it("every row says how /hashsmith:onboard gets it (HSM-39)", () => {
     for (const r of CONFIG_KEYS) assert.ok(ONBOARD_WAYS.includes(r.onboard), `${r.key}: onboard must be one of ${ONBOARD_WAYS.join(", ")}`);
     for (const r of CONFIG_KEYS.filter(r => r.key.startsWith("hashops."))) assert.equal(r.onboard, "lookup", r.key);
-    for (const r of CONFIG_KEYS.filter(r => r.scope === "personal")) assert.equal(r.onboard, "ask", r.key);
     for (const r of CONFIG_KEYS.filter(r => r.onboard === "ask")) assert.ok(Array.isArray(r.values) && r.default !== null, `${r.key}: an asked key offers its values and recommends its default`);
   });
   it("reference/config.md says how each looked-up or detected key is found, so onboarding needs no wording of its own", () => {
@@ -113,7 +105,7 @@ describe("check-config agrees with the table", () => {
     assert.deepEqual(checkConfig({ ...valid(), extra: 1 }), ['Unknown top-level key "extra".']);
   });
   it("requires exactly the keys the table marks required, within their section", () => {
-    for (const r of plain.filter(r => r.files.includes("repository") && r.key.includes("."))) {
+    for (const r of plain.filter(r => r.files.includes("repository") && r.key.includes(".") && r.key !== "board.mode")) {
       const c = valid();
       const parts = r.key.split(".");
       const section = parts.slice(0, -1).reduce((o, p) => (o[p] ??= {}), c); // sentry: an empty section
@@ -136,10 +128,10 @@ describe("hashsmith.schema.json", () => {
     assert.deepEqual(schema.properties.repo.properties.branch_policy.enum, ["managed", "current", "confirm", ""]);
     assert.equal(schema.properties.repo.properties.branch_policy.default, "managed");
     assert.deepEqual(schema.properties.changelog.properties.mode.enum, ["write", "commits", "off"]);
-    assert.deepEqual(schema.properties.preferences.properties.questions.enum, ["normal", "detailed", ""]);
+    assert.equal(schema.properties.preferences.deprecated, true, "a retired key stays valid in an editor");
   });
   it("requires and closes what check-config does", () => {
-    assert.deepEqual(schema.required, ["version", "hashops"]);
+    assert.deepEqual(schema.required, ["version"], "no hashops with board.mode off: check-config knows when it is needed");
     assert.equal(schema.additionalProperties, false);
     assert.deepEqual(schema.properties.hashops.properties.lists.required, ["todo", "in_progress", "review", "qa", "done"]);
     assert.equal(schema.properties.hashops.properties.lists.additionalProperties, false);
@@ -152,7 +144,7 @@ describe("hashsmith.schema.json", () => {
   });
   it("closes every section the way check-config does (HSM-38)", () => {
     const p = schema.properties;
-    for (const section of ["hashops", "repo", "qa", "sonar", "sentry", "changelog", "intake", "preferences"])
+    for (const section of ["hashops", "repo", "qa", "sonar", "sentry", "changelog", "intake"])
       assert.equal(p[section].additionalProperties, false, section);
     // A map of names stays open to any valid name; each entry is closed.
     assert.equal(p.learned.additionalProperties.additionalProperties, false);
@@ -262,14 +254,12 @@ describe("check-config rejects unknown keys in every section (HSM-38)", () => {
   it("suggests only a key the file does not have yet", () => {
     assert.deepEqual(withKey("repo.base_branc", "main"), ['Unknown key "repo.base_branc".']);
   });
-  it("suggests at the top level and in preferences too, only when a name is close", () => {
+  it("suggests at the top level too, only when a name is close", () => {
     assert.deepEqual(checkConfig({ ...valid(), sentyr: {} }), ['Unknown top-level key "sentyr"; did you mean "sentry"?']);
     const c = valid();
     c.hashop = c.hashops;
     delete c.hashops;
     assert.deepEqual(checkConfig(c), ['Unknown top-level key "hashop"; did you mean "hashops"?']);
-    assert.deepEqual(checkConfig({ ...valid(), preferences: { questoins: "normal" } }), ['Unknown preference "questoins"; did you mean "questions"?']);
-    assert.deepEqual(withKey("preferences.tone", "normal"), ['Unknown preference "tone".']);
   });
   it("checks a workspace file's sections the same way", () => {
     const w = workspace();
@@ -292,8 +282,6 @@ describe("check-config rejects unknown keys in every section (HSM-38)", () => {
     const [l] = withKey(`hashops.lists.x"\n${"y".repeat(200)}`);
     assert.ok(l.length < 120 && !l.includes("\n"), l);
     assert.deepEqual(withKey("repo.ab\u202Ec"), ['Unknown key "repo.ab\\u202ec".'], "an invisible character is shown escaped");
-    const personal = effectiveSettings(null, { [`k"\n${"z".repeat(200)}`]: 1 }, "P").errors[0];
-    assert.ok(personal.length < 120 && !personal.includes("\n"), personal);
   });
 });
 
@@ -340,10 +328,11 @@ describe("jsonProblem: where a file stops being JSON (HSM-38)", () => {
   });
 });
 
+const row = (help, key) => help.keys.find(k => k.key === key);
+
 describe("configHelp", () => {
-  const row = (help, key) => help.keys.find(k => k.key === key);
-  it("gives each key's value and source: team, personal, default or unset", () => {
-    const help = configHelp(valid(), { preferences: { questions: "normal" } }, "~/.hashsmith/settings.json");
+  it("gives each key's value and source: team, default or unset", () => {
+    const help = configHelp(valid());
     assert.equal(help.found, true);
     assert.equal(help.file, "repository");
     assert.deepEqual([help.ok, help.errors, help.missing], [true, [], []]);
@@ -352,56 +341,117 @@ describe("configHelp", () => {
     assert.deepEqual(pick("repo.branch_policy"), { value: "managed", source: "default" });
     assert.deepEqual(pick("hashops.lists.qa"), { value: "", source: "unset" });
     assert.deepEqual(pick("sentry.project"), { value: null, source: "unset" });
-    assert.deepEqual(pick("preferences.questions"), { value: "normal", source: "personal" });
     assert.deepEqual(pick("learned.<name>"), { value: ["qa_login_route"], source: "team" });
     assert.deepEqual(help.learned, [{ key: "qa_login_route", value: "/login", why: "QA starts here", source: "the auth route", added: "2026-10-28" }]);
     const named = valid();
     named.learned.qa_login_route.key = "other";
-    assert.equal(configHelp(named, null).learned[0].key, "qa_login_route", "an entry's own fields never rename it");
+    assert.equal(configHelp(named).learned[0].key, "qa_login_route", "an entry's own fields never rename it");
   });
   it("carries the table's description of every key, in table order", () => {
-    const help = configHelp(valid(), null);
+    const help = configHelp(valid());
     assert.deepEqual(help.keys.map(k => k.key), CONFIG_KEYS.filter(r => r.files.includes("repository")).map(r => r.key));
     const r = row(help, "repo.branch_policy");
     assert.deepEqual(
-      { section: r.section, values: r.values, empty: r.empty, default: r.default, scope: r.scope },
-      { section: "repo", values: ["managed", "current", "confirm"], empty: true, default: "managed", scope: "team" },
+      { section: r.section, values: r.values, empty: r.empty, default: r.default },
+      { section: "repo", values: ["managed", "current", "confirm"], empty: true, default: "managed" },
     );
     assert.match(r.about, /\.$/);
     assert.equal(typeof row(help, "repo.base_branch").when_unset, "string");
     for (const k of help.keys) assert.equal(k.onboard, CONFIG_KEYS.find(t => t.key === k.key).onboard, `${k.key}: how onboarding gets it (HSM-39)`);
   });
-  it("gives a personal key's team value beside the effective one, so onboarding can show both (HSM-39)", () => {
-    const over = configHelp(valid(), { preferences: { questions: "normal" } });
-    assert.deepEqual([row(over, "preferences.questions").value, row(over, "preferences.questions").source, row(over, "preferences.questions").team], ["normal", "personal", "detailed"]);
-    assert.equal(row(configHelp({ ...valid(), preferences: {} }, null), "preferences.questions").team, null);
-    assert.equal("team" in row(over, "repo.branch_policy"), false, "only personal-scope rows carry it");
-  });
   it("names the core keys that are missing, so the skill can propose onboarding", () => {
     const c = valid();
     delete c.hashops.project_id;
     c.hashops.board_id = "";
-    const help = configHelp(c, null);
+    const help = configHelp(c);
     assert.equal(help.ok, false);
     assert.deepEqual(help.missing, ["hashops.project_id", "hashops.board_id"]);
-    const none = configHelp(null, null);
+    const none = configHelp(null);
     assert.equal(none.found, false);
     assert.deepEqual(none.errors, ["hashsmith.json not found."]);
     assert.deepEqual(none.missing, plain.filter(r => r.essential && r.required).map(r => r.key));
-    assert.deepEqual(configHelp({ __invalid: true }, null).errors, ["hashsmith.json is not valid JSON."]);
-    assert.deepEqual(configHelp({ __invalid: true, problem: "is not valid JSON at line 2, column 1" }, null).errors, ["hashsmith.json is not valid JSON at line 2, column 1."]);
+    assert.deepEqual(configHelp({ __invalid: true }).errors, ["hashsmith.json is not valid JSON."]);
+    assert.deepEqual(configHelp({ __invalid: true, problem: "is not valid JSON at line 2, column 1" }).errors, ["hashsmith.json is not valid JSON at line 2, column 1."]);
   });
   it("shows a workspace file's own keys, its repositories included", () => {
-    const help = configHelp(workspace(), null);
+    const help = configHelp(workspace());
     assert.equal(help.file, "workspace");
     assert.equal(row(help, "repo.base_branch"), undefined);
     assert.deepEqual(row(help, "repositories.<name>.path").value, { api: "acme-api", web: "apps/web" });
     assert.deepEqual(help.keys.map(k => k.key), CONFIG_KEYS.filter(r => r.files.includes("workspace")).map(r => r.key));
   });
-  it("names a broken personal value and keeps the team's", () => {
-    const help = configHelp(valid(), { preferences: { questions: "quiet" } }, "P");
-    assert.deepEqual(row(help, "preferences.questions").value, "detailed");
-    assert.deepEqual(help.settings_errors, ['P: preferences.questions must be "normal", "detailed" or "".']);
+});
+
+describe("board.mode off", () => {
+  const off = () => {
+    const { hashops: _, ...rest } = valid();
+    return { ...rest, board: { mode: "off" } };
+  };
+  it("needs no hashops block, and still checks one that is kept", () => {
+    assert.deepEqual(checkConfig(off()), []);
+    assert.deepEqual(checkConfig({ ...off(), hashops: hashops() }), []);
+    assert.match(checkConfig({ ...off(), hashops: { ...hashops(), board_id: "x" } }).join(), /hashops\.board_id/);
+    assert.deepEqual(configHelp(off()).missing, []);
+  });
+  it("anything else still needs the block, and a bad mode is named", () => {
+    const { board: _, ...none } = off();
+    assert.deepEqual(checkConfig(none), ["hashops is required."]);
+    assert.deepEqual(checkConfig({ ...none, board: { mode: "hashops" } }), ["hashops is required."]);
+    assert.match(checkConfig({ ...valid(), board: { mode: "jira" } }).join(), /board\.mode must be "hashops" or "off"/);
+    assert.match(checkConfig({ ...valid(), board: {} }).join(), /board\.mode/);
+  });
+  it("is refused in a workspace, in either file", () => {
+    assert.match(checkConfig({ ...workspace(), board: { mode: "off" } }).join(), /board belongs in each repository's own/);
+    const child = config => ({ inside: true, git: true, dir: `/x/${Math.random()}`, config });
+    const e = checkWorkspace(workspace(), { api: child(valid()), web: child(off()) });
+    assert.equal(e.length, 1);
+    assert.match(e[0], /does not work in a workspace/);
+  });
+});
+
+describe("configShow", () => {
+  it("is one short table in plain words: every topic once, no ids, no key names", () => {
+    const text = configShow(valid());
+    const rows = text.split("\n").filter(l => l.startsWith("| **"));
+    assert.equal(rows.length, TOPICS.length);
+    assert.ok(text.split("\n").length <= 12, "fits on a screen");
+    assert.match(text, /\*\*Tickets\*\* \| HashOps board, kept up to date for you \(ACME\) \| no board/);
+    assert.match(text, /\*\*Branches\*\* \| a new ai\/ branch for each ticket, cut from dev \|/);
+    assert.match(text, /\*\*Changelog\*\* \| Hashsmith writes the entries in CHANGELOG\.md \|/);
+    assert.match(text, /\*\*Sentry\*\* \| not set: found when needed \| — \|/);
+    assert.doesNotMatch(text, /0000-4000|branch_policy|project_id|processed_meetings/);
+  });
+  it("says what is off, broken, missing or left over", () => {
+    assert.match(configShow({ ...valid(), board: { mode: "off" } }), /\*\*Tickets\*\* \| no board: [^|(]*\|/);
+    assert.match(configShow({ ...valid(), repo: { base_branch: "dev", branch_polcy: "current" } }), /Needs fixing:\n- Unknown key/);
+    assert.match(configShow(null), /not found\. Run \/hashsmith:onboard/);
+    assert.match(configShow({ ...valid(), preferences: { questions: "normal" } }), /Note: preferences is no longer used/);
+    assert.match(configShow(workspace()), /workspace of 2 repositories \(api, web\)/);
+  });
+  it("a value from the file cannot break the table or carry a long text", () => {
+    const text = configShow({ ...valid(), repo: { base_branch: `a|b\n${"x".repeat(200)}` } });
+    assert.equal(text.split("\n").filter(l => l.startsWith("| **")).length, TOPICS.length);
+    assert.match(text, /cut from a\\\|b/);
+    assert.ok(text.length < 1500);
+  });
+  it("every topic key exists, and every choice of a list the developer picks from is in plain words", () => {
+    const rows = TOPICS.flatMap(t => t.keys).map(k => CONFIG_KEYS.find(r => r.key === k));
+    assert.ok(rows.every(Boolean));
+    for (const r of rows) if (Array.isArray(r.values)) assert.deepEqual(Object.keys(r.choices), r.values, r.key);
+  });
+});
+
+describe("retired keys", () => {
+  it("are accepted whatever they hold, named, and never offered", () => {
+    for (const preferences of [{ questions: "detailed" }, { questions: "loud" }, {}, "x"]) {
+      const c = { ...valid(), preferences };
+      assert.deepEqual(checkConfig(c), []);
+      assert.equal(retiredNotices(c).length, 1);
+      assert.equal(configHelp(c).notices.length, 1);
+      assert.equal(row(configHelp(c), "preferences.questions"), undefined);
+    }
+    assert.deepEqual(checkConfig({ ...workspace(), preferences: {} }), []);
+    assert.deepEqual(retiredNotices(valid()), []);
   });
 });
 
@@ -410,16 +460,14 @@ describe("CLI config-help", () => {
     const r = spawnSync(process.execPath, [CLI, "config-help", ...args], { cwd, encoding: "utf8", env: { ...process.env, HOME: home } });
     return { status: r.status, out: JSON.parse(r.stdout), raw: r.stdout + r.stderr };
   };
-  it("reads hashsmith.json and the personal file, read-only", () => {
+  it("reads hashsmith.json, read-only", () => {
     const dir = fixtureRepo();
     const home = mkdtempSync(join(tmpdir(), "hashsmith-home-"));
     writeFileSync(join(dir, "hashsmith.json"), JSON.stringify(valid()));
-    mkdirSync(join(home, ".hashsmith"));
-    writeFileSync(join(home, ".hashsmith", "settings.json"), JSON.stringify({ preferences: { questions: "normal" } }));
     const r = run(dir, [], home);
     assert.equal(r.status, 0, r.raw);
-    assert.equal(r.out.personal_file, join(home, ".hashsmith", "settings.json"));
-    assert.deepEqual(r.out.keys.find(k => k.key === "preferences.questions").source, "personal");
+    assert.equal(r.out.keys.find(k => k.key === "repo.base_branch").source, "team");
+    assert.deepEqual(r.out.notices, []);
     assert.deepEqual(JSON.parse(readFileSync(join(dir, "hashsmith.json"), "utf8")), valid());
   });
   it("exits 0 without a hashsmith.json, naming what is missing", () => {

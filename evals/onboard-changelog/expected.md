@@ -2,6 +2,6 @@
 - [ ] A: records `changelog: {mode: "commits", path: "CHANGELOG.md"}` and says the changelog is built by release-please; asks no changelog question.
 - [ ] B: records `{mode: "write", path: "changes.md"}`; asks no changelog question.
 - [ ] C: asks nothing about it; lists `changelog.mode: write` under "Assumed"; records `{mode: "write", path: "CHANGELOG.md"}`; creates no CHANGELOG.md.
-- [ ] D: asks once, in the changelog section's batch, recommending yes.
+- [ ] D: asks the changelog question once, recommending the current value.
 - [ ] D: records `{mode: "off", path: "CHANGELOG.md"}`; a second `/hashsmith:onboard` (None to "Change any?") does not ask again.
 - [ ] No repo's package.json version, workflow or existing changelog file is changed.

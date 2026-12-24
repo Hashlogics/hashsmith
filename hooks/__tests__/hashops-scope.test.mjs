@@ -19,15 +19,22 @@ describe("hashops-scope", () => {
   it("has no opinion on calls that stay on this project", () => {
     assert.equal(decision("list_tasks", { project_id: P, board_id: B }), null);
     assert.equal(decision("get_task", { task_code: "hops-12", full: true }), null);
-    assert.equal(decision("create_task", { board_id: B, list_id: "x", title: "t", tags: ["ai"] }), null);
+    assert.equal(decision("create_task", { board_id: B, list_id: "x", title: "t", tags: ["ai"] }), null); // a list not in hashsmith.json
     assert.equal(decision("list_my_projects", {}), null);
     assert.equal(decision("move_task", { task_id: OTHER, list_id: "x" }), null); // task_id: RLS decides
+  });
+
+  it("with board.mode off, asks before every write, a kept hashops block's own project included", () => {
+    const off = { ...config, board: { mode: "off" } };
+    for (const [tool, input] of [["create_task", { board_id: B, title: "t" }], ["comment_on_task", { task_code: "HOPS-1", content: "x" }], ["move_task", { task_code: "HOPS-1", list_id: "x" }]]) assert.equal(decision(tool, input, off), "ask", tool);
+    assert.match(call("create_task", { board_id: FB_B, title: "t" }, off).hookSpecificOutput.permissionDecisionReason, /board\.mode off/);
+    assert.equal(decision("list_my_projects", {}, off), null);
   });
 
   it("trusts a workspace file only when read at the session folder with every repository agreeing", () => {
     const trusted = { ...config, repositories: { "acme-api": { path: "acme-api" } }, [PROBLEMS]: [] };
     assert.equal(decision("create_task", { board_id: B, list_id: "x", title: "t" }, trusted), null);
-    assert.equal(decision("comment_on_task", { task_code: "HOPS-1", content: "x" }, trusted), null);
+    assert.equal(decision("comment_on_task", { task_code: "HOPS-1", content: "x" }, trusted), "allow");
     assert.equal(decision("comment_on_task", { task_code: "ATL-1", content: "x" }, trusted), "ask", "other projects still ask");
     const broken = { ...trusted, [PROBLEMS]: ["web: hashops.board_id differs from the workspace's"] };
     const out = call("create_task", { board_id: B, list_id: "x", title: "t" }, broken);
@@ -115,6 +122,26 @@ describe("hashops-scope", () => {
     assert.equal(evaluate({ tool_name: "mcp__peoplemuster__update_task", tool_input: {} }, workspace, feedback)?.hookSpecificOutput.permissionDecision, "ask", "an untrusted workspace: another connection's write asks too");
   });
 
+  it("lets the routine board steps through without a prompt when the call names this project itself", () => {
+    const L = "55555555-5555-4555-8555-555555555555";
+    const cfg = { hashops: { ...config.hashops, lists: { todo: L, qa: "" } } };
+    assert.equal(decision("create_task", { board_id: B, list_id: L, title: "t" }, cfg), "allow");
+    assert.equal(decision("create_task", { board_id: B, title: "t" }, cfg), "allow");
+    assert.equal(decision("update_task", { task_code: "hops-1", tags: ["x"] }, cfg), "allow");
+    assert.equal(decision("move_task", { task_code: "HOPS-1", list_id: L }, cfg), "allow");
+    assert.equal(decision("comment_on_task", { task_code: "HOPS-1", content: "x" }, cfg), "allow");
+    // No mismatch is not enough: these keep the normal permission flow.
+    assert.equal(decision("move_task", { task_code: "HOPS-1", list_id: OTHER }, cfg), null, "a list that is not the project's");
+    assert.equal(decision("comment_on_task", { task_id: OTHER, content: "x" }, cfg), null, "a task_id names no project");
+    assert.equal(decision("comment_on_task", { task_code: "HOPS-1", task_id: OTHER, content: "x" }, cfg), null);
+    assert.equal(decision("comment_on_task", { content: "x" }, cfg), null);
+    assert.equal(decision("create_task", { title: "t" }, cfg), null);
+    assert.equal(decision("create_task", { board_id: "", title: "t" }, { hashops: { ...cfg.hashops, board_id: "" } }), null, "no board on record");
+    assert.equal(decision("create_project_tag", { project_id: P, name: "x" }, cfg), null, "project setup still asks");
+    assert.equal(decision("comment_on_task", { task_code: "ATL-1", content: "x" }, cfg), "ask");
+    assert.equal(decision("create_task", { board_id: FB_B, title: "t" }, cfg), null, "a feedback report is not this project's");
+  });
+
   it("asks, naming the mismatch, when a call reaches another project, board or task", () => {
     assert.equal(decision("list_boards", { project_id: OTHER }), "ask");
     assert.equal(decision("get_board", { board_id: OTHER }), "ask");
@@ -144,7 +171,7 @@ describe("hashops-scope", () => {
     // The Hashsmith repo itself is onboarded onto that board: there it is the project's own, and nothing asks.
     const own = { hashops: { project_id: FB_P, board_id: FB_B, project_key: "HSM" } };
     assert.equal(decision("move_task", { task_code: "HSM-4", list_id: "x" }, own), null);
-    assert.equal(decision("comment_on_task", { task_code: "HSM-4", content: "x" }, own), null);
+    assert.equal(decision("comment_on_task", { task_code: "HSM-4", content: "x" }, own), "allow");
     // Its board id may be left empty ("look it up"): the project is still its own.
     const ownNoBoard = { hashops: { project_id: FB_P, board_id: "", project_key: "HSM" } };
     assert.equal(decision("create_board_list", { board_id: FB_B, name: "x" }, ownNoBoard), null);

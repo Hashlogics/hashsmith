@@ -10,6 +10,20 @@
         1
       ]
     },
+    "board": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "description": "Where this project's tickets live: on its HashOps board, or somewhere Hashsmith does not touch (Jira, Trello, nowhere).",
+          "enum": [
+            "hashops",
+            "off"
+          ],
+          "default": "hashops"
+        }
+      },
+      "additionalProperties": false
+    },
     "hashops": {
       "type": "object",
       "properties": {
@@ -215,21 +229,6 @@
       },
       "additionalProperties": false
     },
-    "preferences": {
-      "type": "object",
-      "properties": {
-        "questions": {
-          "description": "How much Hashsmith asks: normal takes recommended answers and lists them under Assumed; detailed asks every question batch.",
-          "enum": [
-            "normal",
-            "detailed",
-            ""
-          ],
-          "default": "normal"
-        }
-      },
-      "additionalProperties": false
-    },
     "repositories": {
       "type": "object",
       "properties": {},
@@ -281,11 +280,14 @@
           }
         }
       }
+    },
+    "preferences": {
+      "description": "No longer used: work's speeds (Quick, Normal, Careful) replaced the question level in 0.14.0. It can be deleted.",
+      "deprecated": true
     }
   },
   "required": [
-    "version",
-    "hashops"
+    "version"
   ],
   "additionalProperties": false
 }

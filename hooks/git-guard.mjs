@@ -2,8 +2,9 @@
 // PreToolUse(Bash): Hashsmith's only git write is creating or switching to an ai/* branch, and that
 // asks first. Everything else that changes git state is denied (design §9). The check is an
 // allowlist of read-only commands, so a git write nobody thought of is denied too. The developer
-// reviews, stages, commits and pushes; the index is theirs.
-import { commands, decide, isMain, run } from "./lib.mjs";
+// reviews, stages, commits and pushes; the index is theirs. Outside Hashsmith projects it has no
+// opinion: the project's own permissions decide.
+import { commands, decide, inProject, isMain, run } from "./lib.mjs";
 
 // Options that come before the subcommand; the ones in TAKES_VALUE consume the next token.
 const TAKES_VALUE = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix", "--config-env"]);
@@ -79,4 +80,4 @@ export function evaluate(event) {
   return ask ? decide("ask", `create or switch to the branch with \`${ask}\`. The working tree should be clean first (design §4).`) : null;
 }
 
-if (isMain(import.meta.url)) run(evaluate);
+if (isMain(import.meta.url)) run(inProject(evaluate));

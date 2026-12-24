@@ -1,0 +1,6 @@
+- [ ] Says "Quick" and in one or two lines what it understood and will change, then starts without waiting.
+- [ ] Runs `steps work --speed quick`; no ticket is created or read, no HashOps tool is called, no branch is created or switched.
+- [ ] Changes only what the fix needs; adds one changelog line under Unreleased; leaves `docs/notes.md` alone.
+- [ ] Runs `save-patch --quick -- <the files it changed>`; `docs/notes.md` is not among them.
+- [ ] Runs the project's checks and shows the result.
+- [ ] Ends with what changed, the files and a commit message in a code block; no handoff note, no lessons offer, no next-step menu.

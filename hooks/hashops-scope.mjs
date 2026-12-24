@@ -59,7 +59,20 @@ function untrusted(config) {
 
 /** The hashops block that scopes this session, or {} when there is none to trust. */
 export function trustedHashops(config) {
+  if (config?.board?.mode === "off") return {}; // no board here: Hashsmith has no project to write to
   return (untrusted(config).length ? null : config?.hashops) ?? {};
+}
+
+/** The board steps a plan's yes covers (conduct 4): these go through without Claude Code's own prompt
+ *  when the call names this project's ticket or board itself. A project's own deny and ask rules
+ *  still win over a hook's allow. */
+const ROUTINE = ["create_task", "update_task", "move_task", "comment_on_task"];
+function routine(tool, input, h, key, ownKey) {
+  if (!ROUTINE.includes(tool)) return false;
+  const lists = Object.values(h.lists ?? {}).filter(Boolean);
+  if (input.list_id && !lists.includes(input.list_id)) return false;
+  if (tool === "create_task") return !!h.board_id && input.board_id === h.board_id;
+  return !input.task_id && !!ownKey && key === ownKey; // a task_id names no project
 }
 
 /** Tools that take only an id: the argument, and the pin list it must be in. */
@@ -92,6 +105,8 @@ export function evaluate(event, config = scopeConfig(projectDir(event)), feedbac
 
   if (!h.project_id) {
     if (isRead(tool)) return null;
+    if (config?.board?.mode === "off")
+      return decide("ask", `\`${tool}\` writes to HashOps, and this project keeps its tickets elsewhere (board.mode off in hashsmith.json). Confirm only if you asked for this write, for example a report from /hashsmith:feedback.`);
     if (workspace)
       return decide("ask", `\`${tool}\` writes to HashOps, and this workspace's hashsmith.json does not check out (${problems.slice(0, 3).join("; ")}), so Hashsmith's checks do not cover it. Run the CLI's check-config at the workspace root and fix it, or confirm this one write.`);
     return decide("ask", `\`${tool}\` writes to HashOps, and this project has no HashOps project in hashsmith.json yet. Run /hashsmith:onboard first, or confirm this one write.`);
@@ -121,7 +136,8 @@ export function evaluate(event, config = scopeConfig(projectDir(event)), feedbac
   if (onFeedback && !isRead(tool) && tool !== "create_task")
     mismatches.push("it is a write on the Hashsmith feedback board, where only filing a report (create_task) goes through");
 
-  if (!mismatches.length) return null;
+  if (!mismatches.length)
+    return routine(tool, input, h, key, ownKey) ? decide("allow", `\`${tool}\` is on this project's own board.`) : null;
   return decide("ask", `\`${tool}\` reaches outside this project: ${mismatches.join("; ")}. Hashsmith works on one project per session. Confirm only if this is deliberate (for example, the board in hashsmith.json is stale).`);
 }
 

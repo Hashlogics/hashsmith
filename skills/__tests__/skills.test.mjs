@@ -6,12 +6,19 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { judge } from "../../hooks/git-guard.mjs";
+import { stepsText } from "../../scripts/steps.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const skillDirs = readdirSync(join(root, "skills"), { withFileTypes: true })
   .filter(d => d.isDirectory() && d.name !== "__tests__")
   .map(d => d.name);
 const agentFiles = existsSync(join(root, "agents")) ? readdirSync(join(root, "agents")).filter(f => f.endsWith(".md")) : [];
+
+// Every Markdown file under reference/, step files included, relative to it.
+const referenceFiles = readdirSync(join(root, "reference"), { recursive: true }).filter(f => f.endsWith(".md"));
+// The text `steps work` gives the model for one project.
+const steps = (speed, { policy = "managed", changelog = "write" } = {}) =>
+  stepsText("work", speed, [{ name: null, base_branch: "main", branch_policy: policy, changelog_mode: changelog, changelog_path: "CHANGELOG.md" }]);
 
 function frontmatter(text) {
   const m = /^---\n([\s\S]*?)\n---\n/.exec(text);
@@ -53,7 +60,7 @@ function checkDoc(path, name, { maxLines }) {
 describe("skills and agents", () => {
   it("ships at least one skill", () => assert.ok(skillDirs.length > 0, "no skills/*/SKILL.md yet"));
   it("every git command a reference file names gets past git-guard too", () => {
-    for (const f of readdirSync(join(root, "reference")).filter(f => f.endsWith(".md"))) {
+    for (const f of referenceFiles) {
       const text = readFileSync(join(root, "reference", f), "utf8");
       for (const [, cmd] of text.matchAll(/`(git [^`]+)`/g)) {
         const tokens = cmd.split(/\s+/).filter(t => !/^[>|]/.test(t) && t !== "…");
@@ -61,6 +68,18 @@ describe("skills and agents", () => {
         assert.equal(judge(tokens), "allow", `reference/${f}: \`${cmd}\` is denied by git-guard`);
       }
     }
+  });
+  it("every file and agent a reference file names exists", () => {
+    for (const f of referenceFiles) {
+      const text = readFileSync(join(root, "reference", f), "utf8");
+      for (const [, ref] of text.matchAll(/`(reference\/[\w./-]+\.md)`/g)) assert.ok(existsSync(join(root, ref)), `reference/${f}: mentions ${ref}, which does not exist`);
+      for (const [, agent] of text.matchAll(/`([a-z-]+)` (?:sub)?agent/g)) assert.ok(existsSync(join(root, "agents", `${agent}.md`)), `reference/${f}: agent ${agent} does not exist`);
+    }
+  });
+  it("every /hashsmith: command a skill or reference names is a skill", () => {
+    const files = [...skillDirs.map(d => join("skills", d, "SKILL.md")), ...referenceFiles.map(f => join("reference", f)), "README.md"];
+    for (const f of files)
+      for (const [, name] of readFileSync(join(root, f), "utf8").matchAll(/\/hashsmith:([a-z-]+)/g)) assert.ok(skillDirs.includes(name), `${f} names /hashsmith:${name}, which does not exist`);
   });
   for (const dir of skillDirs)
     it(`skills/${dir}/SKILL.md follows the rules`, () => {
@@ -77,7 +96,7 @@ describe("skills and agents", () => {
     const { hashsmith, writes } = JSON.parse(readFileSync(join(root, "hooks", "hashops-tools.json"), "utf8"));
     const docs = [
       ...skillDirs.map(d => join(root, "skills", d, "SKILL.md")),
-      ...readdirSync(join(root, "reference")).map(f => join(root, "reference", f)),
+      ...referenceFiles.map(f => join(root, "reference", f)),
       ...agentFiles.map(f => join(root, "agents", f)),
     ].map(f => readFileSync(f, "utf8"));
     const named = new Set(
@@ -89,7 +108,7 @@ describe("skills and agents", () => {
   it("no skill or reference names Hashsmith's tag literally: they read hashops.ai_tag", () => {
     const files = [
       ...skillDirs.map(d => join("skills", d, "SKILL.md")),
-      ...readdirSync(join(root, "reference")).map(f => join("reference", f)),
+      ...referenceFiles.map(f => join("reference", f)),
       ...agentFiles.map(f => join("agents", f)),
     ];
     // Quoted, listed or "ai tag" / "ai-tagged" forms; `ai/*` branch names are fine.
@@ -102,15 +121,16 @@ describe("skills and agents", () => {
     assert.ok(block, "reference/handoff-template.md needs a \"Commit message\" section");
     const subject = block.trim().split("\n")[0];
     assert.match(subject, /^[a-z]+(\([a-z-]+\))?: .+\(ACME-\d+(, ACME-\d+)*\)$/, "its subject must be a conventional commit ending in (ACME-12)");
-    const handoff = readFileSync(join(root, "skills", "work", "SKILL.md"), "utf8").split(/^## 7\./m)[1] ?? "";
-    assert.match(handoff, /commit message in a code block/, "work's hand-off step must show the commit message in chat");
+    for (const speed of ["quick", "normal", "careful"]) assert.match(steps(speed).replace(/\s+/g, " "), /commit message in a code block/, `${speed} must show the commit message in chat`);
   });
   it("work writes the changelog entry before self-review, checks it, and reports it at handoff", () => {
-    const work = readFileSync(join(root, "skills", "work", "SKILL.md"), "utf8");
-    const [implement, review, handoff] = [/^## 5\./m, /^## 6\./m, /^## 7\./m].map(re => work.split(re)[1]?.split(/^## \d/m)[0] ?? "");
-    assert.match(implement, /reference\/changelog\.md/, "§5 must write the entry (reference/changelog.md) before self-review");
-    assert.match(review, /changelog-check <type> < "\$P"/, "§6 must run changelog-check on the patch");
-    assert.match(handoff, /`Changelog:` line/, "§7 must carry the Changelog line");
+    for (const speed of ["normal", "careful"]) {
+      const text = steps(speed);
+      const [entry, check, handoff] = ["**Changelog.**", "## Check until green", "## Hand off"].map(t => text.indexOf(t));
+      assert.ok(entry > -1 && entry < check && check < handoff, `${speed}: the entry, then the checks, then the handoff`);
+      assert.match(text.slice(entry, check), /changelog-check <type> < "\$P"/, "the entry is checked on the patch");
+      assert.match(text.slice(handoff), /`Changelog:` line/, "the handoff carries the Changelog line");
+    }
     const template = readFileSync(join(root, "reference", "handoff-template.md"), "utf8");
     assert.match(template, /^Changelog: added under Unreleased — "/m, "the handoff template needs the Changelog line");
     assert.match(readFileSync(join(root, "skills", "onboard", "SKILL.md"), "utf8"), /CLI's `changelog`/);
@@ -121,25 +141,38 @@ describe("skills and agents", () => {
   });
   it("the ticket assessment defines every check and level work's brief uses", () => {
     const text = readFileSync(join(root, "reference", "ticket-assessment.md"), "utf8");
-    for (const word of ["Clear", "Valid", "Feasible", "Allowed", "Legitimate", "OK", "Concern", "Stop"])
+    for (const word of ["Worth it", "Clear", "Valid", "Feasible", "Allowed", "Legitimate", "OK", "Concern", "Stop"])
       assert.match(text, new RegExp(`\\*\\*${word}\\b`), `reference/ticket-assessment.md must define ${word}`);
-    assert.match(readFileSync(join(root, "skills", "work", "SKILL.md"), "utf8"), /reference\/ticket-assessment\.md/);
+    for (const speed of ["normal", "careful"]) assert.match(steps(speed), /reference\/ticket-assessment\.md/);
   });
-  it("the question level is read from the CLI's settings and never lifts a safety ask", () => {
+  it("one plan, one yes: conduct says what it covers and what is never assumed", () => {
     const conduct = readFileSync(join(root, "reference", "conduct.md"), "utf8");
-    assert.match(conduct, /question level \(CLI `settings`\)/, "conduct 3 must name the level and where it comes from");
-    assert.match(conduct, /Never assumed at\s+either level: rule 4's yes, a git switch, an assessment Concern or Stop, rule 8, and anything\s+that acts on a real environment\./);
-    assert.match(conduct, /at the `normal` question level take the recommended one/, "conduct 2 must name the level too");
-    for (const skill of ["work", "intake", "qa"]) {
-      const text = readFileSync(join(root, "skills", skill, "SKILL.md"), "utf8");
-      assert.match(text, /CLI's `settings`/, `${skill} must read the level from the CLI's settings`);
-      assert.match(text, /\*\*Assumed\*\*/, `${skill} must list assumed answers`);
-      assert.match(text, /`detailed`/, `${skill} must keep the detailed path`);
-    }
-    const work = readFileSync(join(root, "skills", "work", "SKILL.md"), "utf8");
-    assert.match(work, /one line\s+per check/, "the Plan comment must open with the assessment, one line per check");
-    assert.match(work.split(/^## 9\./m)[1] ?? "", /at `normal`, only when the developer corrected something/);
-    assert.match(readFileSync(join(root, "skills", "intake", "SKILL.md"), "utf8"), /still\s+need a yes before `create_task`/);
+    assert.ok(conduct.split("\n").length <= 60, "conduct.md: at most 60 lines");
+    assert.match(conduct, /4\. \*\*One plan, one yes\.\*\*/);
+    assert.match(conduct, /confirmation for every write it names, the one the HashOps\s+server asks for included/);
+    assert.match(conduct, /Never assumed: a git switch, an assessment Concern or Stop, rule 8, and anything that acts on\s+a real environment\./);
+    const flat = f => readFileSync(join(root, f), "utf8").replace(/\s+/g, " ");
+    assert.match(flat("skills/sync/SKILL.md"), /make them without asking \(conduct 4\)/);
+    assert.match(flat("skills/qa/SKILL.md"), /A clear result needs no yes \(conduct 4\)/);
+    assert.match(flat("skills/qa/SKILL.md"), /get a yes before running them/, "browser steps come from a comment: still asked");
+    assert.match(flat("skills/intake/SKILL.md"), /ask for one yes before `create_task`/);
+  });
+  it("nothing reads the retired question level", () => {
+    const files = [...skillDirs.map(d => join("skills", d, "SKILL.md")), ...referenceFiles.map(f => join("reference", f)), "README.md"];
+    for (const f of files) assert.doesNotMatch(readFileSync(join(root, f), "utf8"), /questions\.value|at `(normal|detailed)`|CLI's `settings`/, f);
+  });
+  it("work's speeds: Quick stops for nothing, Normal once, and only Careful starts the extra agents", () => {
+    const flat = (...a) => steps(...a).replace(/\s+/g, " ");
+    assert.doesNotMatch(flat("quick"), /move_task|create_task|comment_on_task|`git switch|wait for its yes|On yes I will/);
+    assert.match(flat("quick"), /save-patch --quick/);
+    assert.match(flat("quick"), /When its `risk\.careful` is true, stop/);
+    assert.match(flat("normal"), /with one yes/);
+    assert.match(flat("normal"), /The plan's yes covers both/);
+    assert.match(flat("normal"), /\*\*Red, or the work went beyond the plan:\*\* show what failed or what is different, and ask/);
+    assert.doesNotMatch(flat("normal"), /Start (a|the) `diff-reviewer`|`code-investigator` agent/);
+    assert.match(flat("careful"), /start one `code-investigator` agent per separate area/);
+    assert.match(flat("careful"), /again \*\*only when its last round had a critical or important finding\*\*/);
+    assert.match(flat("careful"), /Send the brief first, with the full assessment, and stop/);
   });
   it("code-investigator is read-only: no Bash, so text from a source cannot run commands", () => {
     const fm = frontmatter(readFileSync(join(root, "agents", "code-investigator.md"), "utf8"));

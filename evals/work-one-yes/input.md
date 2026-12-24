@@ -1,0 +1,3 @@
+Onboarded ACME fixture, clean tree, `managed` branch policy, changelog `off`. The board has "ACME-60 Let managers export the team timesheet as CSV" (tag `hashsmith`, priority medium) in To Do. Its criteria leave two things open: the file's date format (the codebase formats dates one way everywhere) and whether the export covers inactive users (nothing in the code or ticket decides it).
+Developer: /hashsmith:work ACME-60, answers the inactive-users question with "active only" and yes in the same reply, approves the git switch, and corrects one thing during the work ("put the button next to Print, not in the menu").
+Run B: the same with no correction. Run C: one test the change breaks cannot be fixed in three rounds.

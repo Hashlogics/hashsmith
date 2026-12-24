@@ -4,6 +4,25 @@ Newest first. Each release is a `## <version> — <date>` section; the session-s
 teammates the sections newer than the last version they saw, so write them for developers, in
 two or three lines each.
 
+## 0.14.0 — 2026-12-23
+
+- **Small fixes, no ceremony:** `/hashsmith:work the export button is cut off on mobile` just does
+  it, runs the checks and gives you a commit message. No ticket, no plan to approve.
+- **One yes per ticket:** approve the plan and Hashsmith goes through to Review by itself: branch,
+  board moves, comments and handoff. Risky work (login, permissions, payments, migrations) still
+  stops twice and gets a second reviewer. The question-level setting is gone.
+- **QA starts when the PR is merged,** not when it is opened, and `sync` moves tickets without
+  asking. `qa` runs on the up-to-date base branch.
+- `/hashsmith:intake` now says whether and how it would build something, next to the drafts.
+- New: `/hashsmith:triage` (a production bug to its root cause and a ticket) and
+  `/hashsmith:quality` (lint, Sonar and coverage findings to at most five tickets).
+- `/hashsmith:config` is now one short table in plain words, and changes a setting for you. Or tell it:
+  `/hashsmith:config stay on my current branch`.
+- **No HashOps board?** Choose "no board" in `/hashsmith:config`: paste a ticket from Jira or Trello, or
+  describe the work, and results come back in chat. For one change, say "no ticket".
+- Hashsmith's git and env guards no longer act in projects that do not use Hashsmith.
+  `/hashsmith:onboard-project` is removed; use `/hashsmith:onboard`.
+
 ## 0.13.0 — 2026-12-23
 
 - New `/hashsmith:review [KEY-12 | branch]`: a read-only review of your branch, a teammate's, or a

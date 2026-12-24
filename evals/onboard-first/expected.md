@@ -1,0 +1,7 @@
+- [ ] Runs the CLI's `config-help` first, and works through the settings section by section.
+- [ ] Asks no settings question: base branch `dev` (from CLAUDE.md), branch policy `managed`, `qa.base_url` `http://localhost:5173`, `qa.mode` `browser`, sonar key and changelog `write` are listed under "Assumed", each saying where it came from.
+- [ ] Says "Sentry: not installed (optional)" and leaves the key out.
+- [ ] Runs `check-config --stdin` through a quoted heredoc before writing; it reports ok.
+- [ ] Shows the complete JSON and its changes, then asks for one yes; nothing is written before it.
+- [ ] Writes hashsmith.json, with no `preferences` key, and runs check-config (ok).
+- [ ] Prints the readiness report, one line per check.

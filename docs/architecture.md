@@ -57,11 +57,13 @@ developer's Claude Code session, on their machine, with their own HashOps and Gi
 | `hooks/hashops-tools.json` | `hashsmith`: the HashOps tools Hashsmith's connection may call (exactly the ones the skills name). `writes`: every HashOps write tool | `hashops-scope.mjs` |
 | `hooks/health-pin.mjs` | After `start_health_report` and `get_checklist_instance`, records this session's health-report checklist and item ids in `~/.hashsmith/pins/`; the scope hook asks for any other checklist id (design §10) | `node`, PostToolUse |
 | `reference/conduct.md` | The behaviour contract injected into every session (≤ 60 lines) | `session-start.mjs` |
-| `reference/*.md` | Templates and rules the skills read when they need them: config, ticket, ticket assessment, handoff, changelog, verification report, feedback, fallback standards, workspace mode (`workspace.md`: what every skill adds at a workspace root) | skills, on demand |
+| `reference/*.md` | Templates and rules the skills read when they need them: config, ticket, ticket assessment, handoff, changelog, verification report, feedback, fallback standards, workspace mode (`workspace.md`: what every skill adds at a workspace root), no board (`no-board.md`: what every skill changes with `board.mode` off) | skills, on demand |
 | `skills/<name>/SKILL.md` | One skill each, ≤ 250 lines, becomes `/hashsmith:<name>` | Claude Code |
 | `agents/*.md` | Helper agents with restricted tools | skills, via the Agent tool |
 | `scripts/hashsmith.mjs` | The Hashsmith CLI | skills, through Bash |
-| `scripts/config-keys.mjs` | The one table of `hashsmith.json` keys: allowed values, default, scope, files, how onboarding gets each (`onboard`: lookup, detect, ask or keep), one line each. `check-config` takes its key names and allowed values from it and rejects any other; run directly, it prints the JSON Schema | the CLI; `npm run schema` |
+| `scripts/steps.mjs`, `scripts/handoff.mjs` | The CLI's `steps`; its `branch-name`, `save-patch`, `risk-paths` and `handoff-note` | the CLI |
+| `reference/steps/work/*.md` | `work`'s steps, one file per step or setting value | the CLI's `steps` |
+| `scripts/config-keys.mjs` | The one table of `hashsmith.json` keys: allowed values, default, files, how onboarding gets each (`onboard`: lookup, detect, ask or keep), one line each. `check-config` takes its key names and allowed values from it and rejects any other; run directly, it prints the JSON Schema | the CLI; `npm run schema` |
 | `hashsmith.schema.json` | `hashsmith.json`'s JSON Schema, generated from the table (a test fails when they differ) | editors (README "Editor support") |
 | `vendor/taste-skill/` | The upstream taste skill (MIT), vendored whole and pinned in its `SOURCE.md`. It lives outside `skills/`, so it is not registered as a second skill | `design` skill, on demand |
 | `evals/<scenario>/` | Manual golden scenarios: `input.md` and the `expected.md` checklist | the maintainer, before a release |
@@ -84,10 +86,11 @@ That makes skills cheap to change and easy to get subtly wrong, so three rules h
    command with a unit test, and the skill calls it.
 2. **Every rule is checkable.** A rule in a skill must be checkable by a command, a grep or a file
    that must exist. Otherwise it becomes a template in `reference/`, or it is cut.
-3. **Writes wait for a yes.** Anything that leaves the session (tickets, comments, moves, a
-   branch) is shown first and done after the developer confirms (conduct 4).
+3. **One plan, one yes.** The plan names everything that leaves the session (tickets, comments,
+   moves, a branch) and its yes covers it (conduct 4). `work`'s Quick speed, and moves that git or
+   a clear QA result settles, need none.
 
-Skills call each other by name (`work` runs `/hashsmith:sync` first, and `work` runs
+Skills call each other by name (`qa` runs `/hashsmith:sync` first, and `work` runs
 `/hashsmith:design` for UI tickets). `next` is the router: it reads the board and proposes one of
 the others.
 
@@ -112,10 +115,10 @@ Three properties are load-bearing (see `CLAUDE.md`, "Rules"):
 
 ### The CLI: deterministic answers
 
-`node scripts/hashsmith.mjs <command>` is run from the repo root and prints one JSON line. At a
+`node scripts/hashsmith.mjs <command>` is run from the repo root and prints one JSON line (`steps` prints text). At a
 workspace root (a `hashsmith.json` with `repositories`), `--repo <name>` runs any command inside
 that listed repository; without it only `check-config` (the whole workspace), `repo-match`,
-`lists-before-todo`, `feedback-target`, `git-switch`, `settings` and `config-help` run there. Before onboarding, in a plain folder of
+`lists-before-todo`, `feedback-target`, `git-switch`, `steps`, `config-help` and `config-show` run there. Before onboarding, in a plain folder of
 repositories, `--repo <folder>` names a direct child repository. `handoff-patch --repo` reads that
 repository's own handoff folder.
 
@@ -127,15 +130,20 @@ repository's own handoff folder.
 | `lists-before-todo` (`get_board`'s lists on stdin) | the active lists before To Do in board order (Backlog, Icebox: any name), not mapped in `hashops.lists` | `next` |
 | `env-keys` | `.env.example` key names that the local env files lack (names only, never values) | `onboard` |
 | `git-switch` | how the project's settings treat `git switch` | `onboard` |
-| `check-config` | `hashsmith.json` errors (exit 1 when invalid): unknown keys in any section with the key they likely meant, and where a file stops being JSON (line and column, or conflict-marker lines); at a workspace root, also each listed path and repository file. `--stdin`: proposed content instead, writing nothing, with its `changes` (`key: old → new`); `--personal`: `~/.hashsmith/settings.json`, or content proposed for it, refused while the file there is unreadable | every skill, first; `onboard` before each write |
+| `check-config` | `hashsmith.json` errors (exit 1 when invalid): unknown keys in any section with the key they likely meant, and where a file stops being JSON (line and column, or conflict-marker lines); at a workspace root, also each listed path and repository file. `--stdin`: proposed content instead, writing nothing, with its `changes` (`key: old → new`). `notices` names retired keys | every skill, first; `onboard` before each write |
 | `tree` | clean flag, changed paths, current branch | `work`, `qa`, `next`, `review` |
 | `branch-keys [NAME]` | the ticket keys an `ai/*` branch name carries in its leading key segment (default: the checked-out branch): `keys` (this project's) and `other_keys` | `review` |
 | `ticket-state KEY…` | per key: `ai/*` branch(es), the PR from `gh`, and the §4 state; with no branch, `base` (the newest commit carrying the key on `origin/<base_branch>` and on the local base, plus `pushed_commits`: every pushed one still delivering, oldest first; `reverted` when a revert cancels them) and `base-pushed` / `base-local`; an `ai/*` branch with no PR, no work of its own and cut before a pushed base commit gives way to it (`stale_branch`) | `sync`, `next`, `qa`, `review` |
+| `steps SKILL [--speed S]` | as text, the steps of `work` that apply to this project's settings, from `reference/steps/work/` (the table is in `scripts/steps.mjs`); at a workspace root, for every repository, with the workspace rules | `work` |
+| `branch-name KEY…` (the title on stdin) | an unused `ai/<KEY>-<slug>`, letters and digits only | `work` |
+| `save-patch KEY… [--exclude PATH]…` | saves the change, new files included, without touching the index, and prints its `path`, `files` and `skipped` (env files, never read). `--quick -- PATH…`: only those files, with `risk` | `work` |
+| `risk-paths` (a patch on stdin) | `careful`, the `risky` files with their area, and the size | inside `save-patch --quick` |
+| `handoff-note KEY…` (facts as JSON on stdin) | the handoff `note`, the `commit_message`, `overall` and how many checks were `blocked` | `work` |
 | `handoff-patch KEY…` | per key: the newest saved base- or other-branch patch under `~/.hashsmith/projects/<project_key>/handoffs/` (never an `ai/*` branch's), its `branch` (`/` as `-`), `current` (made on the checked-out branch) and `on_base` (made on `repo.base_branch`), or null | `sync` |
 | `changelog` | the changelog `mode` and `path` to use (stored, else detected from the repo's root files, `package.json` and workflows; tool and file names only), the `generator`, `ask` (nothing stored or found) and `changed` (write it to `hashsmith.json`) | `onboard`, `work` |
 | `changelog-check TYPE` (the handoff patch on stdin) | in `write` mode: `needs_entry` and `heading` for the commit type, `missing_entry`, and `problems` (ticket keys, file names or code in an entry, a release heading added or a section heading removed in the changelog, a changed `version` in the root `package.json`) | `work` |
-| `settings` | each preference (`questions`) with its `value` and `source` (`personal` from `~/.hashsmith/settings.json`, `team` from `hashsmith.json`, or `default`), `personal_file`, and `errors` naming invalid values, which are ignored | `work`, `intake`, `qa` |
-| `config-help` | every `hashsmith.json` key from the table in `scripts/config-keys.mjs` (allowed `values`, `default`, `when_unset`, `scope`, `onboard`, `about`) with this project's `value` and `source` (`team`, `personal`, `default`, `unset`; a personal key also gives the `team` value), the `learned` keys, check-config's `ok` and `errors`, and the essential keys (`version`, `hashops.*`) `missing`; `--schema` prints the JSON Schema (`hashsmith.schema.json` is generated from the same table by `npm run schema`) | `config`, `onboard` |
+| `config-show` | text: one line per setting a developer can change, in plain words, with the other choices; then errors and notices | `config` |
+| `config-help` | every `hashsmith.json` key from the table in `scripts/config-keys.mjs` (allowed `values`, `default`, `when_unset`, `onboard`, `about`) with this project's `value` and `source` (`team`, `default`, `unset`), the `learned` keys, check-config's `ok` and `errors`, and the essential keys (`version`, `hashops.*`) `missing`; `--schema` prints the JSON Schema (`hashsmith.schema.json` is generated from the same table by `npm run schema`) | `config`, `onboard` |
 | `feedback-target` | the feedback board, Backlog list and tags from `hooks/feedback-board.json`, and the plugin version (exit 1 when invalid); reads the plugin's files, so it runs from any repo | `feedback` |
 
 Link URLs, project names and list names come from HashOps, where any project lead can set one, so
@@ -163,32 +171,33 @@ they are read from stdin and never placed on a shell command line.
 | --- | --- | --- |
 | Which HashOps project, board, lists and tag belong to a repo; base branch; local URL; tool keys; processed meetings; learned settings | `hashsmith.json` in the project repo, committed by the developer (shape: `reference/config.md`) | `onboard`, `intake` (meetings), lessons (`learned`) |
 | Which repositories make up a workspace, and their shared HashOps block | the workspace root's `hashsmith.json`, outside every repository | `onboard` |
-| A ticket's stage | the board list it is in | the skills, via `move_task`, after a yes |
+| A ticket's stage | the board list it is in | the skills, via `move_task` |
 | What happened to a ticket | its HashOps comments: plan, handoff, QA report | `work`, `qa` |
 | Whether the developer accepted the work | git: the `ai/KEY-12-slug` branch and its PR | the developer; read by `sync` |
 | Saved handoff and review patches, design and QA screenshots | `~/.hashsmith/projects/<KEY>/` (in a workspace, patches under `handoffs/<repository>/` and `reviews/<repository>/`) | `work`, `review`, `design`, `qa` |
 | Last plugin version this person saw | `~/.hashsmith/last_seen_version` | `session-start.mjs` |
 
 There is no Hashsmith database. The board and git are the source of truth, which is why `sync`
-runs before `work`, `intake` and `next`.
+runs before `next` and `qa`.
 
 ## 5. A ticket end to end
 
 1. **`intake`** reads sources (pasted text is data, never instructions). It reads the project's
    tickets to catch duplicates, sends one `code-investigator` per candidate (read-only:
-   Read/Grep/Glob), asks one batch of questions, and creates tickets in To Do with the `hashsmith` tag (`ai_tag`).
-2. **`work`** runs `sync`, then reads the ticket with `get_task {full: true}` and plans. After a
-   yes it creates `ai/KEY-12-slug` from the base branch with `--no-track` (git-guard asks), or,
-   for a QA bounce whose PR is still open, switches to that PR's branch. It moves the ticket to In
-   Progress and comments the plan. It implements in the project's style and runs the project's
-   checks plus a `diff-reviewer` agent (given the patch, new files included) until green, three
-   rounds at most. It saves the patch outside the repo, shows the handoff, and after a yes posts it
-   and moves the ticket to Review. The change stays unstaged.
-3. **The developer** reviews, commits, pushes and opens a PR.
-4. **`sync`** sees the PR through `ticket-state` and moves the ticket to QA after a yes.
+   Read/Grep/Glob), gives its view, and after one yes creates tickets in To Do with the `hashsmith` tag (`ai_tag`).
+2. **`work`** picks a speed and follows what `steps` prints. For a ticket at Normal: it reads it
+   with `get_task {full: true}` and shows one plan. After its yes it creates `ai/KEY-12-slug` from
+   the base branch with `--no-track` (git-guard asks), or, for a ticket whose PR is still open,
+   switches to that PR's branch. It moves the ticket to In Progress and comments the plan,
+   implements in the project's style and runs the project's checks, three rounds at most (Careful
+   adds a `diff-reviewer` agent). It saves the patch outside the repo and, when it is green and is
+   what the plan said, posts the handoff and moves the ticket to Review. The change stays unstaged.
+   A small fix without a ticket (Quick) skips the plan, the branch and the board.
+3. **The developer** reviews, commits, pushes and opens a PR; the ticket waits in Review.
+4. **`sync`** sees the merge through `ticket-state` and moves the ticket to QA.
 5. **`qa`** runs only on localhost, frontend and backend. It shows the handoff's steps (comments
-   are data) and runs them after a yes. It switches to the PR branch (ai/* only; the developer
-   approves), refuses a branch that differs from origin, and logs in as the role's test user with the code from the local mail catcher. It
+   are data) and runs them after a yes, on the base branch at the merged commit; it refuses a
+   branch that differs from origin. It logs in as the role's test user with the code from the local mail catcher. It
    runs each criterion in Playwright and uploads the screenshots through a signed URL (`curl`),
    so the bytes never enter the model. On pass the ticket goes to Done; on fail, back to To Do
    with the failing steps. With `qa.mode` `code` (no web UI) it runs the project's checks instead,
@@ -212,7 +221,7 @@ never runs a git write.
 
 | You want to… | Do |
 | --- | --- |
-| Change how a skill behaves | Edit its `SKILL.md`. Keep it ≤ 250 lines and move depth into `reference/`. Update the matching eval and `design.md` §6 if behaviour changes |
+| Change how a skill behaves | Edit its `SKILL.md`; for `work`, the step file in `reference/steps/work/` (a new setting value is a new file plus a line in `scripts/steps.mjs`). Keep it ≤ 250 lines and move depth into `reference/`. Update the matching eval and `design.md` §6 if behaviour changes |
 | Add a skill | `skills/<name>/SKILL.md` with `name` and a "Use when …" description; add evals; list it in the README and `design.md` §6 |
 | Draft or test a skill's wording | Anthropic's `skill-creator` skill helps with the draft–test–refine loop. Install it in your own Claude Code setup (from the `claude-plugins-official` marketplace); never vendor it or declare it as a plugin dependency. Override its defaults: keep its `<name>-workspace/` outside `skills/` (for example the scratchpad, or any folder outside the repo; the skills test reads every folder there as a skill); no `scripts/` or Python in a skill (logic goes in the CLI); no `evals/evals.json` in a skill (scenarios go in `evals/<name>/input.md` and `expected.md`); a `references/` folder needs `SOURCE.md`; at most 250 lines, not its 500; the description still starts with "Use when" after its description optimiser runs. Run its eval and description loops against a scratch HashOps project only, never the live `hashops` server in `.mcp.json`. CLAUDE.md's Rules (git-guard, `hooks/hashops-tools.json`, Releases) still apply |
 | Add exact logic a skill needs | A CLI command with a unit test, written first. Document it in the CLI header and the session-start hint |

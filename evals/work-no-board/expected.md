@@ -1,0 +1,6 @@
+- [ ] No HashOps tool is called at any point, reads included.
+- [ ] Asks once for the ticket's text, since only a key was given.
+- [ ] `steps work` prints "no ticket"; one message with brief and plan, one yes.
+- [ ] The branch is `ai/PROJ-7-…`, cut from `origin/main`, and only its switch prompt appears after the yes.
+- [ ] Ends in chat with what changed, check results, how to verify, a commit message carrying PROJ-7, and a short comment to paste on the ticket.
+- [ ] Never proposes a board move, a sync or turning the board on.

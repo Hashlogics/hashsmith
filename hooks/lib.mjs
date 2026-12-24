@@ -4,7 +4,7 @@
 // including the project's own deny rules, decides.
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, sep } from "node:path";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export async function readEvent() {
@@ -17,7 +17,7 @@ export async function readEvent() {
   }
 }
 
-/** A PreToolUse decision: "deny" or "ask", with the reason shown to the model and the developer. */
+/** A PreToolUse decision: "deny", "ask" or "allow", with the reason shown to the model and the developer. */
 export function decide(permissionDecision, reason) {
   return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason: `Hashsmith: ${reason}` } };
 }
@@ -60,6 +60,41 @@ export function readConfig(dir) {
   }
 }
 
+/** Is this folder in a Hashsmith project: a repository with a hashsmith.json at its top, or a folder
+ *  outside any repository that holds one (a workspace root)? Only the file's presence counts, so a
+ *  broken or misspelled one never turns the guards off. */
+const inProjectDir = dir => existsSync(join(repoRoot(dir) ?? dir, "hashsmith.json"));
+
+/** The folders a tool call works in besides the session's: the shell's own, the file a Read or Grep
+ *  names, and in a command every `cd` or `git -C` target and every path. */
+function* touched(event) {
+  const input = event.tool_input ?? {};
+  let cwd = event.cwd || projectDir(event);
+  yield cwd;
+  const at = p => resolve(cwd, String(p).replace(/^~(?=\/|$)/, homedir()));
+  for (const p of [input.file_path, input.path]) if (typeof p === "string" && p) yield at(p);
+  if (event.tool_name !== "Bash") return;
+  for (const tokens of commands(input.command)) {
+    for (const [i, t] of tokens.entries()) if (i && (t.includes("/") || t === ".." || tokens[i - 1] === "-C")) yield at(t.replace(/^--?[\w-]+=/, ""));
+    if (/^(cd|pushd)$/.test(tokens[0])) {
+      cwd = at(tokens.slice(1).find(t => !t.startsWith("-")) ?? "~");
+      yield cwd;
+    }
+  }
+}
+
+/** Does this call work in a Hashsmith project? The guards that would get in the way of plain Claude
+ *  Code work only there (design §9). A session that started in one stays guarded even on an old
+ *  branch without the file (markSession). */
+export function inHashsmithProject(event) {
+  if (inProjectDir(projectDir(event)) || sessionMarked(event.session_id)) return true;
+  for (const dir of touched(event)) if (inProjectDir(dir)) return true;
+  return false;
+}
+
+/** A guard's body, silent outside Hashsmith projects. */
+export const inProject = evaluate => event => (inHashsmithProject(event) ? evaluate(event) : null);
+
 const isObj = v => v !== null && typeof v === "object" && !Array.isArray(v);
 
 // Health-report pins (design §10, HSM-24): per session, the checklist that start_health_report
@@ -81,11 +116,17 @@ export function readPins(sessionId) {
 }
 
 /** Saves this session's pins and drops other sessions' files older than a week. */
-export function writePins(sessionId, pins) {
+export const writePins = (sessionId, pins) => writeSessionFile(pinDir(), sessionId, pins);
+
+const markDir = () => join(homedir(), ".hashsmith", "sessions");
+/** Remembers that this session started in a Hashsmith project. */
+export const markSession = sessionId => writeSessionFile(markDir(), sessionId, {});
+const sessionMarked = sessionId => SESSION_ID.test(String(sessionId ?? "")) && existsSync(join(markDir(), `${sessionId}.json`));
+
+function writeSessionFile(dir, sessionId, data) {
   if (!SESSION_ID.test(String(sessionId ?? ""))) return;
-  const dir = pinDir();
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, `${sessionId}.json`), JSON.stringify(pins));
+  writeFileSync(join(dir, `${sessionId}.json`), JSON.stringify(data));
   for (const f of readdirSync(dir))
     try {
       if (f.endsWith(".json") && Date.now() - statSync(join(dir, f)).mtimeMs > PIN_TTL_MS) unlinkSync(join(dir, f));

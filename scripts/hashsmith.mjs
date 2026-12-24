@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The Hashsmith CLI: the deterministic parts of the skills, so they never rest on the model's
 // reading of a URL, a settings file or a git state. Runs at the repo's top level from any subfolder;
-// prints one JSON line.
+// prints one JSON line (steps prints text).
 // The session-start hook gives skills this file's absolute path.
 //
 //   repo-slug            origin and the link URLs (a JSON array on stdin) as slugs, and which match
@@ -11,31 +11,41 @@
 //   env-keys             .env.example key names that .env / .env.local lack (names only, never values)
 //   git-switch           how .claude/settings(.local).json treat `git switch`
 //   check-config         validate hashsmith.json (exit 1 when invalid); --stdin: proposed content instead, with
-//                        the changes it makes (key: old → new); --personal: ~/.hashsmith/settings.json the same way
+//                        the changes it makes (key: old → new)
 //   tree                 working-tree state and current branch
 //   branch-keys [NAME]   the ticket keys an ai/* branch name carries (default: the checked-out branch), this project's and others'
 //   ticket-state KEY...  each ticket's ai/* branch (local or on origin) and PR, mapped to the design §4 states;
 //                        with no branch, commits carrying the key on repo.base_branch (base-pushed / base-local)
 //   handoff-patch KEY... each ticket's newest saved base- or other-branch patch under ~/.hashsmith, and its branch
+//   steps SKILL          the steps that apply to this project's settings, as plain text (--speed quick|normal|careful)
+//   branch-name KEY...   a new ai/* branch name for these tickets (the title on stdin)
+//   save-patch KEY...    the change as a patch under ~/.hashsmith (--exclude PATH: not this change's);
+//                        --quick -- PATH...: just these files, with the risk check
+//   risk-paths           whether a patch on stdin touches a risky area or is large
+//   handoff-note KEY...  the handoff comment from facts on stdin (reference/handoff-template.md)
 //   feedback-target      the Hashsmith feedback board, list and tags, and the plugin version (exit 1 when invalid)
 //   changelog            how this project keeps its changelog: stored in hashsmith.json, else detected (names only)
 //   changelog-check TYPE the commit type's changelog heading, and what the patch on stdin does to the changelog
+//   config-show          the settings a developer can change, as a short table in plain words (text)
 //   config-help          every hashsmith.json key (scripts/config-keys.mjs) with this project's value and its source;
 //                        --schema prints hashsmith.json's JSON Schema
 //
 // At a workspace root (a hashsmith.json with `repositories`, docs/plans/2026-11-05-workspace-repositories.md),
 // `--repo <name>` runs any command inside that listed repository, on its own hashsmith.json. Without it
 // only check-config (the whole workspace), repo-match (a ticket's tags → repository names),
-// lists-before-todo, feedback-target, git-switch (the root's own settings), settings and config-help
+// lists-before-todo, feedback-target, git-switch (the root's own settings), config-help
 // (the root file's) run there; the rest
 // fail and list the names. Before onboarding, in a plain folder, --repo names a child repository.
-import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain, relativeFolder, REPO_NAME } from "../hooks/lib.mjs";
-import { CONFIG_KEYS, configSchema, KNOWN_KEYS } from "./config-keys.mjs";
+import { CONFIG_KEYS, configSchema, KNOWN_KEYS, RETIRED_KEYS, TOPICS } from "./config-keys.mjs";
+import { branchName, buildPatch, handoffNote, riskPaths } from "./handoff.mjs";
+import { PLANS, SPEEDS, stepsText } from "./steps.mjs";
 
 // Hosts whose repos are always owner/repo, so anything after that is a web page within the repo.
 const TWO_SEGMENT = new Set(["github.com", "bitbucket.org"]);
@@ -214,10 +224,6 @@ const CHANGELOG_MODES = allowed("changelog.mode");
 const QA_MODES = allowed("qa.mode");
 const BRANCH_POLICIES = allowed("repo.branch_policy");
 const LISTS = CONFIG_KEYS.filter(r => r.key.startsWith("hashops.lists.")).map(r => r.key.split(".")[2]);
-// How the developer works with Hashsmith (design §5): the team's value in hashsmith.json, a
-// developer's own in ~/.hashsmith/settings.json. "" means unset, and the table's default applies.
-const PREFERENCE_ROWS = CONFIG_KEYS.filter(r => r.scope === "personal");
-const PREFERENCES = Object.fromEntries(PREFERENCE_ROWS.map(r => [r.key.split(".")[1], r.values]));
 const isObj = v => v !== null && typeof v === "object" && !Array.isArray(v);
 const isStr = v => typeof v === "string";
 // A name from the file, in an error: quoted, escaped and short, so it reads as data.
@@ -258,9 +264,9 @@ export function closestKey(name, candidates) {
 const didYouMean = near => (near ? `; did you mean ${named(near)}?` : ".");
 
 /** Keys the table does not know, in every section with no message of its own (the file itself,
- *  preferences and repositories' entries have theirs), each with the absent key it most likely
+ *  repositories' entries have theirs), each with the absent key it most likely
  *  meant (`meant`, a full path) when one is close. */
-const OWN_MESSAGE = new Set(["", "preferences", "repositories.<name>"]);
+const OWN_MESSAGE = new Set(["", "repositories.<name>"]);
 function unknownKeys(c, tops) {
   const out = [];
   const visit = (v, path, label) => {
@@ -326,6 +332,9 @@ export function jsonProblem(text) {
   return "is not valid JSON";
 }
 
+/** Hashsmith keeps no board here (board.mode off): the project's tickets live somewhere else. */
+export const boardOff = c => isObj(c) && isObj(c.board) && c.board.mode === "off";
+
 /** hashsmith.json shape errors (design §5, reference/config.md); [] means valid. */
 export function checkConfig(c) {
   if (!isObj(c)) return ["hashsmith.json must be a JSON object."];
@@ -333,7 +342,8 @@ export function checkConfig(c) {
   const tops = workspace ? WORKSPACE_TOP : TOP;
   const unknown = [];
   for (const k of Object.keys(c))
-    if (workspace && REPO_ONLY.includes(k)) unknown.push({ message: `${k} belongs in each repository's own hashsmith.json, not the workspace file.` });
+    if (k in RETIRED_KEYS) continue; // read and ignored; retiredNotices says so
+    else if (workspace && REPO_ONLY.includes(k)) unknown.push({ message: `${k} belongs in each repository's own hashsmith.json, not the workspace file.` });
     else if (!tops.includes(k)) {
       const near = closestKey(k, tops.filter(t => !(t in c)));
       unknown.push({ message: `Unknown top-level key ${named(k)}${didYouMean(near)}`, meant: near });
@@ -342,8 +352,11 @@ export function checkConfig(c) {
   const e = [];
   if (c.version !== 1) e.push("version must be 1.");
 
+  // With the board off, the hashops block may be missing, or kept for later: then it is checked.
   const h = c.hashops;
-  if (!isObj(h)) e.push("hashops is required.");
+  if (h === undefined && boardOff(c) && !workspace) {
+    // nothing to check
+  } else if (!isObj(h)) e.push("hashops is required.");
   else {
     if (!UUID.test(h.project_id ?? "")) e.push("hashops.project_id must be a UUID.");
     if (!UUID.test(h.board_id ?? "")) e.push("hashops.board_id must be a UUID.");
@@ -386,6 +399,7 @@ function repositoriesErrors(r) {
 /** The keys only a single repository's file holds. */
 function repoSettingsErrors(c) {
   const e = [];
+  if (c.board !== undefined && !(isObj(c.board) && allowed("board.mode").includes(c.board.mode))) e.push('board.mode must be "hashops" or "off".');
   if (c.repo !== undefined && !(isObj(c.repo) && isStr(c.repo.base_branch) && c.repo.base_branch.trim()))
     e.push("repo.base_branch must be a non-empty string.");
   // How work and qa pick a branch (design §6 work): managed ai/* branches, the checked-out one, or ask.
@@ -429,8 +443,6 @@ function sharedErrors(c) {
       });
   }
 
-  if (c.preferences !== undefined) e.push(...preferencesErrors(c.preferences));
-
   if (c.learned !== undefined) {
     if (!isObj(c.learned)) e.push("learned must be an object.");
     else
@@ -443,56 +455,8 @@ function sharedErrors(c) {
   return e;
 }
 
-const preferenceError = k => `preferences.${k} must be ${[...PREFERENCES[k], ""].map(v => JSON.stringify(v)).join(", ").replace(/, ([^,]*)$/, " or $1")}.`;
-
-/** A preferences block's errors, in its own key order; [] means valid. */
-function preferencesErrors(p) {
-  if (!isObj(p)) return ["preferences must be an object."];
-  return Object.keys(p).flatMap(k => {
-    if (!PREFERENCES[k]) return [`Unknown preference ${named(k)}${didYouMean(closestKey(k, Object.keys(PREFERENCES).filter(n => !(n in p))))}`];
-    return p[k] === "" || PREFERENCES[k].includes(p[k]) ? [] : [preferenceError(k)];
-  });
-}
-
-/** A file's valid preferences, and the errors of its preferences block. */
-const usablePreferences = file => {
-  const p = isObj(file) ? file.preferences : undefined;
-  return isObj(p) ? Object.fromEntries(Object.entries(p).filter(([k, v]) => PREFERENCES[k]?.includes(v))) : {};
-};
-const preferenceBlockErrors = (file, label) => {
-  const p = isObj(file) ? file.preferences : undefined;
-  return p === undefined ? [] : preferencesErrors(p).map(m => `${label}: ${m}`);
-};
-
-/** A personal file's errors (~/.hashsmith/settings.json, `{preferences: {…}}` only); `personal` is
- *  the parsed file, null when missing. */
-export function personalErrors(personal, label = "~/.hashsmith/settings.json") {
-  if (personal === null || personal === undefined) return [];
-  if (personal.__invalid) return [`${label} ${personal.problem ?? "is not valid JSON"}.`];
-  if (!isObj(personal)) return [`${label}: must be a JSON object holding preferences.`];
-  return [
-    ...preferenceBlockErrors(personal, label),
-    ...Object.keys(personal).filter(k => k !== "preferences").map(k => `${label}: Unknown key ${named(k)} (only preferences).`),
-  ];
-}
-
-/** Proposed content for the personal file (HSM-39: /hashsmith:onboard writes it after a yes),
- *  against the file there now. An invalid file is never replaced (the developer fixes it by hand),
- *  and the proposal keeps every preference the file sets: it merges, so nothing there is lost. */
-export function checkPersonal(proposed, existing, label = "~/.hashsmith/settings.json") {
-  const keep = "fix it by hand first: Hashsmith never overwrites an invalid file.";
-  if (existing?.__invalid) return [`${label} ${existing.problem ?? "is not valid JSON"}; ${keep}`];
-  if (existing !== null && existing !== undefined && !isObj(existing)) return [`${label} is not a JSON object; ${keep}`];
-  const broken = personalErrors(existing, label);
-  if (broken.length) return broken.map(m => `${m.replace(/\.$/, "")}; ${keep}`);
-  if (proposed?.__invalid) return [`Proposed content ${proposed.problem ?? "is not valid JSON"}.`];
-  if (!isObj(proposed)) return ["Proposed content must be a JSON object holding preferences."];
-  const errors = personalErrors(proposed, label);
-  const had = usablePreferences(existing);
-  const now = isObj(proposed.preferences) ? proposed.preferences : {};
-  for (const k of Object.keys(had)) if (!(k in now)) errors.push(`Proposed content drops preferences.${k}, which ${label} sets: keep it (a change merges into the file).`);
-  return errors;
-}
+/** One line per key the file still holds that Hashsmith no longer reads. */
+export const retiredNotices = c => (isObj(c) ? Object.keys(RETIRED_KEYS).filter(k => k in c).map(k => `${k} is no longer used: ${RETIRED_KEYS[k]}`) : []);
 
 /** What writing `after` over `before` changes (HSM-39), one `key: old → new` line per value: changed
  *  ones in `after`'s order, then removed ones. Arrays compare whole; `(none)` marks a missing value.
@@ -514,22 +478,6 @@ export function configChanges(before, after) {
   ];
 }
 
-/** Each preference's effective value and its source: the personal file's (~/.hashsmith/settings.json,
- *  `{preferences: {…}}`) over the team's (hashsmith.json), key by key, else the default. An empty or
- *  invalid value counts as unset; invalid ones are named in `errors`, so a broken file never stops a
- *  skill. `team` and `personal` are parsed files (null when missing). */
-export function effectiveSettings(team, personal, personalLabel = "~/.hashsmith/settings.json") {
-  const errors = [...preferenceBlockErrors(team, "hashsmith.json"), ...personalErrors(personal, personalLabel)];
-  const fromTeam = usablePreferences(team);
-  const fromPersonal = isObj(personal) ? usablePreferences(personal) : {};
-  const result = {};
-  for (const r of PREFERENCE_ROWS) {
-    const k = r.key.split(".")[1];
-    result[k] = k in fromPersonal ? { value: fromPersonal[k], source: "personal" } : k in fromTeam ? { value: fromTeam[k], source: "team" } : { value: r.default, source: "default" };
-  }
-  return { ...result, errors };
-}
-
 /** The stored value at a table key; a `<name>` segment gives a map of name → the rest. */
 function storedAt(obj, parts) {
   if (!parts.length) return obj;
@@ -541,33 +489,64 @@ function storedAt(obj, parts) {
 }
 
 /** What config-help prints (HSM-30): every key of this kind of file from the table, with this
- *  project's value and its source (team: hashsmith.json; personal: the developer's own file;
- *  default; unset: looked up or asked when needed), the learned keys, check-config's verdict and
- *  the essential keys (version, hashops) that are missing. `config` and `personal` are parsed files (null when missing). */
-export function configHelp(config, personal, personalLabel = "~/.hashsmith/settings.json") {
+ *  project's value and its source (team: hashsmith.json; default; unset: looked up or asked when
+ *  needed), the learned keys, check-config's verdict, the essential keys (version, hashops) that are
+ *  missing and the retired keys still there. `config` is the parsed file (null when missing). */
+export function configHelp(config) {
   const found = config !== null && config !== undefined && !config.__invalid;
   const c = found && isObj(config) ? config : {};
   const file = "repositories" in c ? "workspace" : "repository";
-  const settings = effectiveSettings(found ? config : null, personal, personalLabel);
   const missing = [];
   const keys = CONFIG_KEYS.filter(r => r.files.includes(file)).map(r => {
     const stored = storedAt(c, r.key.split("."));
     const blank = stored === undefined || stored === "";
-    if (r.essential && r.required && (stored === undefined || (stored === "" && !r.empty))) missing.push(r.key);
+    if (r.essential && r.required && !(boardOff(c) && r.key.startsWith("hashops.")) && (stored === undefined || (stored === "" && !r.empty))) missing.push(r.key);
     let at;
-    // A personal key shows its effective value, and the team's beside it (null when unset).
-    if (r.scope === "personal") at = { ...settings[r.key.split(".")[1]], team: blank ? null : stored };
-    else if (!blank) at = { value: r.key === "learned.<name>" ? Object.keys(stored) : stored, source: "team" };
+    if (!blank) at = { value: r.key === "learned.<name>" ? Object.keys(stored) : stored, source: "team" };
     else if (r.default !== null) at = { value: r.default, source: "default" };
     else at = { value: stored ?? null, source: "unset" };
-    const { key, values, default: def, unset, scope, about, onboard } = r;
-    return { key, section: key.split(".")[0], values, empty: !!r.empty, default: def, when_unset: unset ?? null, scope, onboard, about, ...at };
+    const { key, values, default: def, unset, about, onboard } = r;
+    return { key, section: key.split(".")[0], values, ...(r.choices ? { choices: r.choices } : {}), empty: !!r.empty, default: def, when_unset: unset ?? null, onboard, about, ...at };
   });
   let errors;
   if (!found) errors = [config?.__invalid ? `hashsmith.json ${config.problem ?? "is not valid JSON"}.` : "hashsmith.json not found."];
   else errors = checkConfig(config);
   const learned = isObj(c.learned) ? Object.entries(c.learned).map(([key, v]) => ({ ...(isObj(v) ? v : { value: v }), key })) : [];
-  return { found, file, ok: errors.length === 0, errors, missing, keys, learned, settings_errors: settings.errors };
+  return { found, file, ok: errors.length === 0, errors, missing, keys, learned, notices: retiredNotices(c) };
+}
+
+/** What config-show prints: one line per thing a developer can change, in plain words, with the other
+ *  choices beside it. Everything else (ids, records) is one closing line. Text, ready to show. */
+export function configShow(config) {
+  const help = configHelp(config);
+  const cell = v => visible(capped(String(v))).replaceAll("|", "\\|").replaceAll("`", "'");
+  const row = key => help.keys.find(k => k.key === key);
+  const out = [];
+  if (!help.found) return `${cell(help.errors[0])} Run /hashsmith:onboard to set this project up.`;
+  const off = boardOff(config);
+  if (help.file === "workspace") {
+    const repos = Object.keys(isObj(config.repositories) ? config.repositories : {}).map(cell);
+    out.push(`This is a workspace of ${repos.length} repositories (${repos.join(", ")}). Each has its own settings: name one to see them.`);
+  } else {
+    out.push("Settings for this project, shared by everyone who works on it (hashsmith.json):", "");
+    out.push("| | Now | You can also choose |", "| --- | --- | --- |");
+    for (const t of TOPICS) {
+      const [main, ...more] = t.keys.map(row);
+      const known = main.choices && Object.hasOwn(main.choices, main.value);
+      let now = known ? main.choices[main.value] : main.source === "unset" ? (main.choices ? "not chosen yet: you are asked when it matters" : "not set: found when needed") : cell(main.value);
+      const base = more[0]?.source === "team" ? cell(more[0].value) : null;
+      if (t.id === "tickets" && !off) now += ` (${cell(row("hashops.project_key")?.value ?? "not set")})`;
+      if (t.id === "branches" && base && main.value !== "current") now += `, cut from ${base}`;
+      if (t.id === "qa" && base && main.value !== "code") now += `: ${base}`;
+      if (t.id === "changelog" && base && main.value === "write") now += ` in ${base}`;
+      const others = Object.entries(main.choices ?? {}).filter(([v]) => v !== main.value).map(([, text]) => text);
+      out.push(`| **${t.title}** | ${now} | ${others.join(" · ") || "—"} |`);
+    }
+  }
+  if (help.learned.length) out.push("", `Remembered about this project: ${help.learned.map(l => cell(l.key)).join(", ")}.`);
+  if (help.errors.length) out.push("", "Needs fixing:", ...help.errors.map(m => `- ${m}`));
+  if (help.notices.length) out.push("", ...help.notices.map(m => `Note: ${m}`));
+  return out.join("\n");
 }
 
 /** A valid workspace file against what is on disk for each repository (children: name →
@@ -594,6 +573,10 @@ export function checkWorkspace(c, children, { files = true } = {}) {
       const own = checkConfig(child.config);
       if (own.length) {
         e.push(...own.map(m => `${file}: ${m}`));
+        continue;
+      }
+      if (boardOff(child.config)) {
+        e.push(`${file}: board.mode "off" does not work in a workspace, whose repositories share one HashOps board.`);
         continue;
       }
       const [mine, shared] = [child.config.hashops, c.hashops];
@@ -788,10 +771,11 @@ export function branchKeys(branch) {
   return [...lead.matchAll(/([A-Z0-9]+-\d+)/g)].map(m => m[1]);
 }
 
-/** Design §4: a ticket's state from its branch and PR. */
-export function ticketState(pr, branch) {
-  if (pr?.state === "OPEN") return "qa";
-  if (pr?.state === "MERGED") return "qa-merged";
+/** Design §4: a ticket's state from its branch and PR. A PR merged somewhere other than `base` (a
+ *  stacked PR) has not delivered the ticket yet. */
+export function ticketState(pr, branch, base = null) {
+  if (pr?.state === "OPEN") return "pr-open";
+  if (pr?.state === "MERGED") return base && pr.baseRefName && pr.baseRefName !== base ? "pr-merged-elsewhere" : "pr-merged";
   if (pr?.state === "CLOSED") return "pr-closed";
   return branch ? "review" : "no-branch";
 }
@@ -803,14 +787,49 @@ export function aiBranches(local, remote) {
 }
 
 // Furthest along first: a merged or open PR beats a branch without one, which beats a closed PR.
-const RANK = { "qa-merged": 4, qa: 3, review: 2, "pr-closed": 1 };
+const RANK = { "pr-merged": 5, "pr-open": 4, "pr-merged-elsewhere": 3, review: 2, "pr-closed": 1 };
 
 /** One ticket's state from all its branches ({branch, pr}); several branches are flagged ambiguous. */
-export function ticketStateFor(entries) {
+export function ticketStateFor(entries, base = null) {
   if (entries.length === 0) return { branch: null, pr: null, state: "no-branch", ambiguous: false };
-  const ranked = entries.map(e => ({ branch: e.branch, pr: e.pr ?? null, state: ticketState(e.pr, e.branch), ...("local" in e ? { local: e.local } : {}) }));
+  const ranked = entries.map(e => ({ branch: e.branch, pr: e.pr ?? null, state: ticketState(e.pr, e.branch, base), ...("local" in e ? { local: e.local } : {}) }));
   const best = ranked.reduce((a, b) => (RANK[b.state] > RANK[a.state] ? b : a));
   return entries.length > 1 ? { ...best, ambiguous: true, branches: ranked } : { ...best, ambiguous: false };
+}
+
+/** Drops each merged branch that a newer branch replaces: a QA failure after the merge starts a new
+ *  branch from the base, so the new one holds the old one's merge commit (`contains(sha, branch)`).
+ *  An abandoned attempt cut before the merge does not, and stays ambiguous. */
+export function withoutSuperseded(entries, contains) {
+  const merged = e => e.pr?.state === "MERGED";
+  return entries.filter(e => !(merged(e) && e.pr.mergeCommit?.oid && entries.some(o => o !== e && o.pr?.mergeCommit?.oid !== e.pr.mergeCommit.oid && contains(e.pr.mergeCommit.oid, o.branch))));
+}
+
+/** A merged PR against the base branch's own commits for the key: work committed straight to the
+ *  base after the merge (a QA failure fixed there) replaces it, and a revert pushed after it is
+ *  flagged. The PR's own commits, squashed or not, are never newer than its merge. A commit that only
+ *  mentions the key replaces nothing. A PR merged into another branch (a stacked one) is delivered
+ *  once its work is on the base. */
+export function afterMerge(branchState, baseState) {
+  if (branchState?.ambiguous || !baseState?.base) return branchState;
+  if (branchState?.state === "pr-merged-elsewhere") return baseState.state === "base-pushed" ? baseState : branchState;
+  if (branchState?.state !== "pr-merged") return branchState;
+  const { base } = baseState;
+  if (base.reverted === "pushed") return { ...branchState, reverted: "pushed" };
+  const oid = branchState.pr.mergeCommit?.oid ?? "";
+  const merged = Date.parse(branchState.pr.mergedAt ?? "");
+  const newer = (sha, at) => !!sha && !oid.startsWith(sha) && Date.parse(at ?? "") > merged + 60_000;
+  const [sha, at] = baseState.state === "base-local" ? [base.local_delivers && base.local, base.local_at] : [base.delivered, base.delivered_at];
+  return newer(sha, at) ? baseState : branchState;
+}
+
+/** Does this subject say the commit is the ticket's own work, not a mention of it? The commit message
+ *  handoff-note writes ends in "(ACME-12)", a squash merge adds "(#41)", and GitHub's merge commit
+ *  names the ai/* branch. */
+export function delivers(subject, key) {
+  const keys = /\(([A-Za-z0-9]+-\d+(?:,\s*[A-Za-z0-9]+-\d+)*)\)(?:\s*\(#\d+\))*\s*$/.exec(subject)?.[1].split(/,\s*/) ?? [];
+  const merged = /^Merge pull request #\d+ from [^\s/]+\/(ai\/\S+)/.exec(subject)?.[1];
+  return [...keys, ...branchKeys(merged)].some(k => k.toUpperCase() === key.toUpperCase());
 }
 
 /** {sha, at} of the commits whose subject or body carries the key, newest first, from
@@ -834,7 +853,7 @@ export function commitsForKey(log, key) {
       // A conventional `revert:` inside the quotes is one more level: git's revert of it reapplies.
       const levels = (lead.match(/revert/gi) ?? []).length + (/^revert(?:\([^)]*\))?!?:/i.test(s.slice(lead.length)) ? 1 : 0);
       const revert = levels % 2 === 1;
-      return { sha, at: at ?? null, ...(revert ? { revert: true } : {}) };
+      return { sha, at: at ?? null, ...(revert ? { revert: true } : delivers(s, key) ? { delivers: true } : {}) };
     });
 }
 
@@ -842,13 +861,15 @@ export function commitsForKey(log, key) {
 // A revert newer than all of them leaves none, and `reverted` says why.
 function delivering(commits) {
   const i = commits.findIndex(c => c.revert);
-  return { live: (i === -1 ? commits : commits.slice(0, i)).map(({ sha, at }) => ({ sha, at })), reverted: i === 0 };
+  return { live: (i === -1 ? commits : commits.slice(0, i)).map(({ sha, at, delivers }) => ({ sha, at, delivers })), reverted: i === 0 };
 }
 
 /** A key with no ai/* branch, from commits carrying it on origin/<base> and on the local <base>
  *  (newest first): base-pushed when origin has the newest one, base-local when only the local base
  *  has it, otherwise no-branch (design §4). A revert newer than the ticket's commits cancels them;
- *  `base.reverted` says where: "pushed" (on origin) or "local" (only on the local base, unpushed). `pushed_commits` lists every pushed one still delivering, oldest first. No base
+ *  `base.reverted` says where: "pushed" (on origin) or "local" (only on the local base, unpushed). `pushed_commits` lists every pushed one still delivering, oldest first.
+ *  `delivered`: the newest pushed one that is the ticket's own work (`delivers`), absent when they all
+ *  only mention the key, so sync asks; `local_delivers`: the same of the newest local one. No base
  *  branch in the config: `base: null`, so nobody reads "not found" into "not searched". */
 export function baseStateFor(base, pushedAll, localAll) {
   const none = { branch: null, pr: null, state: "no-branch", ambiguous: false };
@@ -859,6 +880,7 @@ export function baseStateFor(base, pushedAll, localAll) {
   const local = l.live;
   // The newest commit decides: a local fix newer than anything pushed is not delivered yet. A local
   // commit origin already has (then reverted there) is not unpushed: the local base is only behind.
+  const own = pushed.find(c => c.delivers);
   const unpushed = local.length && !pushedAll.some(p => p.sha === local[0].sha);
   const state = unpushed ? "base-local" : pushed.length ? "base-pushed" : "no-branch";
   return {
@@ -871,6 +893,8 @@ export function baseStateFor(base, pushedAll, localAll) {
       local: local[0]?.sha ?? null,
       local_at: local[0]?.at ?? null,
       pushed_commits: pushed.map(c => c.sha).reverse(), // oldest first: the ticket's code, for qa's code mode
+      ...(own ? { delivered: own.sha, delivered_at: own.at } : {}),
+      ...(unpushed && local[0].delivers ? { local_delivers: true } : {}),
       ...(p.reverted ? { reverted: "pushed" } : l.reverted && !pushedAll.some(c => c.sha === localAll[0].sha) ? { reverted: "local" } : {}),
     },
   };
@@ -1037,18 +1061,6 @@ const stdinProposed = () => {
   }
 };
 const verdict = (errors, extra = {}) => (errors.length ? { ok: false, errors, ...extra } : { ok: true, ...extra });
-const personalPath = () => join(homedir(), ".hashsmith", "settings.json");
-
-/** check-config --personal: the developer's own file, or (with --stdin) content proposed for it,
- *  with what it changes. Never writes. */
-const checkPersonalFile = args => {
-  const file = personalPath();
-  const existing = tryJson(file);
-  if (!args.includes("--stdin")) return verdict(personalErrors(existing, file), { file });
-  const proposed = stdinProposed();
-  return verdict(checkPersonal(proposed, existing, file), { ...(isObj(proposed) && !proposed.__invalid ? { changes: configChanges(existing, proposed) } : {}), file });
-};
-
 /** A workspace root's proposed file (HSM-39): its own keys and its repositories' paths. Each
  *  repository's own file is checked with --repo before the write, and the whole workspace by
  *  check-config after it. */
@@ -1105,6 +1117,15 @@ const WORKSPACE_COMMANDS = {
   },
   // Tags come from HashOps: stdin only. Each repository answers to its key and to its folder and
   // origin names, as repo-match does in a single repository.
+  // Every listed repository has its own settings; the workspace's guide comes on top.
+  steps: (args, root, c) => {
+    const repositories = Object.keys(isObj(c.repositories) ? c.repositories : {}).flatMap(name => {
+      const at = resolveRepository(root, c, name);
+      return at.error ? [] : [{ name, ...stepSettings(tryJson(join(at.dir, "hashsmith.json"))) }];
+    });
+    if (!repositories.length) return { error: "no usable repository in the workspace file: run check-config" };
+    return stepsFor(args, repositories, true);
+  },
   "repo-match": (_args, root, c) => {
     const tags = tagsFrom(stdinJson());
     if (!tags) return { error: "stdin must be the ticket's tags: a JSON array, or get_task's result" };
@@ -1174,9 +1195,7 @@ const COMMANDS = {
     return { rule: ["deny", "ask", "allow"].find(r => rules.includes(r)) ?? "none" };
   },
   // --stdin checks proposed content and lists what it changes, before anything is written (HSM-39);
-  // --personal checks the developer's own ~/.hashsmith/settings.json the same way.
   "check-config": args => {
-    if (args.includes("--personal")) return checkPersonalFile(args);
     const stdin = args.includes("--stdin");
     const c = stdin ? stdinProposed() : tryJson("hashsmith.json");
     if (stdin && !isObj(c)) return { ok: false, errors: ["Proposed content must be a JSON object."] };
@@ -1190,19 +1209,17 @@ const COMMANDS = {
       isObj(c) && "repositories" in c
         ? ["hashsmith.json here is a workspace file: run check-config at the workspace root; a repository's own file has no repositories."]
         : checkConfig(c);
-    return verdict(errors, stdin ? { changes: configChanges(tryJson("hashsmith.json"), c) } : {});
+    const notices = retiredNotices(c);
+    const off = boardOff(c) ? { board: "off", project_folder: projectFolder(c), follow: NO_BOARD } : {};
+    return verdict(errors, { ...off, ...(stdin ? { changes: configChanges(tryJson("hashsmith.json"), c) } : {}), ...(notices.length ? { notices } : {}) });
   },
   // Read-only, for /hashsmith:config: every key, this project's values and where they come from.
   "config-help": args => {
     if (args.includes("--schema")) return configSchema();
-    const personal = join(homedir(), ".hashsmith", "settings.json");
-    return { ...configHelp(tryJson("hashsmith.json"), tryJson(personal), personal), personal_file: personal };
+    return configHelp(tryJson("hashsmith.json"));
   },
-  // The developer's own file sits beside handoffs and pins, outside every repository.
-  settings: () => {
-    const personal = join(homedir(), ".hashsmith", "settings.json");
-    return { ...effectiveSettings(tryJson("hashsmith.json"), tryJson(personal), personal), personal_file: personal };
-  },
+  // The other text command: /hashsmith:config shows it as it is.
+  "config-show": () => ({ text: configShow(tryJson("hashsmith.json")) }),
   tree: () => ({ ...treeState(raw("git", ["status", "--porcelain", "-z"])), branch: sh("git", ["branch", "--show-current"]) }),
   // A branch's ticket keys (review): this project's, and any other project's, never guessed.
   "branch-keys": ([name]) => {
@@ -1235,6 +1252,17 @@ const COMMANDS = {
     // commit carrying the key (`pushed`, a checked hex sha) is already in a copy, so the branch was cut
     // after it. Unknown: null.
     const tipOf = (branch, pushed) => branchTip(args => sh("git", args), base, branch, pushed);
+    // Is this merge commit in a branch, in either copy? Unknown (not fetched): no.
+    const holds = (sha, branch) =>
+      /^[0-9a-f]{40}$/.test(sha) &&
+      [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`].some(ref => {
+        try {
+          sh("git", ["merge-base", "--is-ancestor", sha, ref]);
+          return true;
+        } catch {
+          return false;
+        }
+      });
     const logsFor = key =>
       base ? { pushed: baseLog(`refs/remotes/origin/${base}`, key), local: baseLog(`refs/heads/${base}`, key) } : { pushed: "", local: "" };
     const out = {};
@@ -1243,7 +1271,7 @@ const COMMANDS = {
       for (const branch of branchesForKey(branches, key)) {
         try {
           const list = JSON.parse(
-            sh("gh", ["pr", "list", "--head", branch, "--state", "all", "--json", "number,state,url,mergedAt", "--limit", "1"]),
+            sh("gh", ["pr", "list", "--head", branch, "--state", "all", "--json", "number,state,url,mergedAt,baseRefName,mergeCommit", "--limit", "1"]),
           );
           entries.push({ branch, pr: list[0] ?? null, local: local.includes(branch) });
         } catch {
@@ -1252,13 +1280,13 @@ const COMMANDS = {
       }
       const logs = logsFor(key);
       const baseState = baseStateFor(base, commitsForKey(logs.pushed, key), commitsForKey(logs.local, key));
-      const branchState = entries.length === 0 ? null : ticketStateFor(entries);
+      const branchState = entries.length === 0 ? null : ticketStateFor(withoutSuperseded(entries, holds), base);
       const tip = branchState?.state === "review" && baseState.state === "base-pushed" ? tipOf(branchState.branch, baseState.base.pushed) : null;
-      out[key] = branchState ? withBase(branchState, baseState, tip) : baseState;
+      out[key] = branchState ? afterMerge(withBase(branchState, baseState, tip), baseState) : baseState;
     }
     return out;
   },
-  // A ticket's saved base- or other-branch patch, so sync never globs or guesses (work §7.1).
+  // A ticket's saved base- or other-branch patch, so sync never globs or guesses (design §4).
   "handoff-patch": keys => {
     const config = tryJson("hashsmith.json");
     const projectKey = config?.hashops?.project_key;
@@ -1284,6 +1312,32 @@ const COMMANDS = {
       out[key] = hit ? { path: join(dir, hit.file), branch: hit.branch, current: hit.current, on_base: hit.on_base } : null;
     }
     return out;
+  },
+  // The one text command: its output is instructions for the model, not data.
+  steps: args => stepsFor(args, [{ name: null, ...stepSettings(tryJson("hashsmith.json")) }], false),
+  // The title is ticket text: stdin only, and only its letters and digits come out.
+  "branch-name": args => {
+    // No ticket, or another tracker's key (Jira's look the same): nothing to check it against.
+    const free = args.includes("--no-ticket") || boardOff(tryJson("hashsmith.json"));
+    const keys = args.filter(a => a !== "--no-ticket");
+    const mine = free ? { keys: [...new Set(keys)] } : ownKeys(keys);
+    if (mine.error) return mine;
+    const refs = prefix => sh("git", ["for-each-ref", "--format=%(refname:short)", prefix]).split("\n").filter(Boolean);
+    return branchName(mine.keys, stdinText(), aiBranches(refs("refs/heads/ai"), refs("refs/remotes/origin/ai")));
+  },
+  "save-patch": args => savePatch(args),
+  "risk-paths": () => riskPaths(stdinText()),
+  "handoff-note": keys => {
+    const mine = ownKeys(keys);
+    if (mine.error) return mine;
+    const { branch, base, policy } = checkout();
+    return handoffNote(mine.keys, stdinJson(), {
+      branch,
+      base,
+      policy,
+      sha: sh("git", ["rev-parse", "--short", sh("git", ["merge-base", "HEAD", `refs/remotes/origin/${base}`])]),
+      ai: branchKeys(branch).some(k => mine.keys.includes(k)),
+    });
   },
   // Workflow and package.json text is anyone's with push access: only tool and file names come out.
   changelog: () => {
@@ -1315,6 +1369,103 @@ const COMMANDS = {
     ),
 };
 
+const NO_BOARD = fileURLToPath(new URL("../reference/no-board.md", import.meta.url));
+
+/** The folder name under ~/.hashsmith/projects: the project key, or with the board off and no key,
+ *  the repository's folder name and a short hash of its path. Null: neither. */
+function projectFolder(c) {
+  const key = c?.hashops?.project_key;
+  if (isStr(key) && /^[A-Z0-9]+$/.test(key)) return key;
+  if (!boardOff(c)) return null;
+  const top = repoTop();
+  return `${basename(top).replace(/[^A-Za-z0-9_-]+/g, "-")}-${createHash("sha256").update(top).digest("hex").slice(0, 8)}`;
+}
+
+/** This project's ticket keys from the command line. */
+function ownKeys(keys) {
+  const key = tryJson("hashsmith.json")?.hashops?.project_key;
+  if (!isStr(key) || !/^[A-Z0-9]+$/.test(key)) return { error: "no hashops.project_key in hashsmith.json" };
+  if (!keys.length || !keys.every(k => /^[A-Z0-9]+-\d+$/.test(k) && k.startsWith(`${key}-`))) return { error: `pass ticket keys of this project, like ${key}-12` };
+  return { keys: [...new Set(keys)], project: key };
+}
+
+/** The checked-out branch, and the base branch and policy from hashsmith.json. */
+function checkout() {
+  const repo = tryJson("hashsmith.json")?.repo;
+  const base = isStr(repo?.base_branch) ? repo.base_branch.trim() : "";
+  if (!base) throw new Error("no repo.base_branch in hashsmith.json");
+  const branch = sh("git", ["branch", "--show-current"]);
+  if (!branch) throw new Error("no branch is checked out (a detached HEAD)");
+  return { branch, base, policy: repo.branch_policy || "managed" };
+}
+
+/** Saves the change as a patch outside the repository (design §8), never touching the index. The
+ *  ticket's own ai/* branch, and the base branch, are compared with where they left origin/<base>,
+ *  so committed work counts; any other branch may carry other work, so only what is uncommitted.
+ *  Named after the branch; on a branch that is not the ticket's own, after each ticket too, so two
+ *  tickets never share a file and handoff-patch finds it. */
+function savePatch(args) {
+  const cut = args.indexOf("--");
+  const flags = cut === -1 ? args : args.slice(0, cut);
+  const paths = cut === -1 ? [] : args.slice(cut + 1);
+  const quick = flags.includes("--quick");
+  const keys = [];
+  const exclude = [];
+  for (let i = 0; i < flags.length; i++) {
+    if (flags[i] === "--quick") continue;
+    if (flags[i] !== "--exclude") keys.push(flags[i]);
+    else if (flags[i + 1] === undefined) return { error: "--exclude needs a path" };
+    else exclude.push(flags[++i]);
+  }
+  if (quick ? keys.length || exclude.length || !paths.length : paths.length) return { error: "usage: save-patch KEY... [--exclude PATH]..., or save-patch --quick -- PATH..." };
+  const project = projectFolder(tryJson("hashsmith.json"));
+  const mine = quick ? { keys: [], project } : ownKeys(keys);
+  if (mine.error) return mine;
+  if (!mine.project) return { error: "no hashops.project_key in hashsmith.json" };
+  const git = a => {
+    const r = spawnSync("git", a, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+    if (r.error) throw r.error;
+    return r;
+  };
+  let from = "HEAD";
+  let names = ["quick"];
+  if (!quick) {
+    const { branch, base } = checkout();
+    const own = branchKeys(branch).some(k => mine.keys.includes(k));
+    if (own || branch === base) from = sh("git", ["merge-base", "HEAD", `refs/remotes/origin/${base}`]);
+    const dashed = branch.replaceAll("/", "-");
+    names = own ? [dashed] : mine.keys.map(k => `${dashed}-${k}`);
+  }
+  const { patch, files, skipped, unmatched } = buildPatch(git, { from, only: quick ? paths : null, exclude });
+  if (unmatched) return { error: `no changed file at ${unmatched.join(", ")}: paths are relative to the repository's top folder` };
+  if (!files.length) return { error: "nothing to save: no changed files here", skipped };
+  const dir = join(homedir(), ".hashsmith", "projects", mine.project, quick ? "quick" : "handoffs", ...(routedRepo ? [routedRepo] : []));
+  mkdirSync(dir, { recursive: true });
+  const saved = names.map(n => join(dir, `${n}.patch`));
+  for (const path of saved) writeFileSync(path, patch);
+  return { path: saved[0], ...(saved.length > 1 ? { copies: saved.slice(1) } : {}), files, skipped, ...(quick ? { risk: riskPaths(patch) } : {}) };
+}
+
+/** What a repository's hashsmith.json says to `steps`. A value check-config would reject counts as
+ *  unset. */
+function stepSettings(c) {
+  const pick = (v, values) => (values.includes(v) ? v : "");
+  const mode = pick(c?.changelog?.mode, CHANGELOG_MODES);
+  return { board_off: boardOff(c), base_branch: isStr(c?.repo?.base_branch) ? c.repo.base_branch.trim() : "", branch_policy: pick(c?.repo?.branch_policy, BRANCH_POLICIES), changelog_mode: mode, changelog_path: mode ? c.changelog.path : null };
+}
+
+function stepsFor(argv, repositories, workspace) {
+  // One change without a ticket, or a project whose board is off: the same steps.
+  const ticket = !argv.includes("--no-ticket") && !repositories.some(r => r.board_off);
+  const args = argv.filter(a => a !== "--no-ticket");
+  const at = args.indexOf("--speed");
+  const speed = at === -1 ? "normal" : args[at + 1];
+  const [skill, ...rest] = at === -1 ? args : args.filter((_, i) => i !== at && i !== at + 1);
+  if (!Object.hasOwn(PLANS, skill ?? "") || rest.length || !SPEEDS.includes(speed))
+    return { error: `usage: steps <${Object.keys(PLANS).join("|")}> [--speed ${SPEEDS.join("|")}] [--no-ticket]` };
+  return { text: stepsText(skill, speed, repositories, { workspace, ticket }) };
+}
+
 /** Where a command runs. At a workspace root: in the repository `--repo` names, or at the root for a
  *  workspace command, or not at all. `--repo` anywhere else fails. Returns `{result}` when the
  *  command already ran (or cannot), else `{args}` to run COMMANDS[cmd] at the repo's top level. */
@@ -1334,12 +1485,10 @@ function route(cmd, argv) {
     process.chdir(target.dir); // checked: a repository's own top folder inside the root
     routedRepo = flag.repo;
   } else if (workspace) {
-    // The developer's own file is the same file wherever the session runs.
-    if (cmd === "check-config" && flag.args.includes("--personal")) return { result: checkPersonalFile(flag.args) };
     if (WORKSPACE_COMMANDS[cmd]) return { result: WORKSPACE_COMMANDS[cmd](flag.args, root, workspace) };
-    // git-switch reads the root's own .claude settings: the ones a session here runs under; settings
-    // and config-help, the root file's preferences and keys.
-    if (["lists-before-todo", "feedback-target", "git-switch", "settings", "config-help"].includes(cmd)) return { result: COMMANDS[cmd](flag.args) };
+    // git-switch reads the root's own .claude settings: the ones a session here runs under; config-help,
+    // the root file's keys.
+    if (["lists-before-todo", "feedback-target", "git-switch", "config-help", "config-show"].includes(cmd)) return { result: COMMANDS[cmd](flag.args) };
     return { result: { error: "This is a workspace root: pass --repo <name>.", repositories: Object.keys(workspace.repositories ?? {}) } };
   }
   return { args: flag.args };
@@ -1365,7 +1514,7 @@ if (isMain(import.meta.url)) {
     // One JSON line, always: a failure the command did not expect (say, git outside a repository).
     result = { error: `${cmd} failed: ${String(e?.message ?? e).split("\n")[0]}` };
   }
-  process.stdout.write(`${JSON.stringify(result)}\n`);
+  process.stdout.write(`${(cmd === "steps" || cmd === "config-show") && !result.error ? result.text : JSON.stringify(result)}\n`);
   if (result?.error) process.exit(2);
   if ((cmd === "check-config" || cmd === "feedback-target") && !result.ok) process.exit(1);
 }

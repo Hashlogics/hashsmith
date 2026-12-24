@@ -9,7 +9,9 @@ Checks, in this order, each only if the project has it:
    access rules).
 2. Otherwise the detected chain: `package.json` scripts for typecheck, lint, test, build.
 3. Sonar on the changed files, when SonarQube MCP tools are in the session.
-4. The `diff-reviewer` agent: `Criteria: n/m met` and its findings.
+4. The criteria: `Criteria: n/m met`. At `work`'s Careful speed, in `review` and in `qa`'s code mode,
+   from the `diff-reviewer` agent, with its findings; at Normal, from your own read of the patch
+   ("own review").
 5. In changelog `write` mode, the CLI's `changelog-check` (`reference/changelog.md`): `0 problems,
    entry under Added`, or the problems.
 6. For UI tickets, the design visual check (`/hashsmith:design`).

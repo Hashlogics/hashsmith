@@ -6,13 +6,18 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFi
 import { homedir } from "node:os";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { hasOwnGit, isMain, projectDir, readConfig, readWorkspace, relativeFolder, REPO_NAME, repoRoot, run, workspaceProblems } from "./lib.mjs";
+import { hasOwnGit, inHashsmithProject, markSession, isMain, projectDir, readConfig, readWorkspace, relativeFolder, REPO_NAME, repoRoot, run, workspaceProblems } from "./lib.mjs";
 
 const read = rel => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
 const SEEN = join(homedir(), ".hashsmith", "last_seen_version");
 const CLI = fileURLToPath(new URL("../scripts/hashsmith.mjs", import.meta.url));
+const NO_BOARD_GUIDE = fileURLToPath(new URL("../reference/no-board.md", import.meta.url));
 const WORKSPACE_GUIDE = fileURLToPath(new URL("../reference/workspace.md", import.meta.url));
-const CLI_COMMANDS = "repo-slug, project-candidates, lists-before-todo, repo-match, env-keys, git-switch, check-config, tree, branch-keys, ticket-state, handoff-patch, feedback-target, changelog, changelog-check, settings, config-help";
+const CLI_COMMANDS = "repo-slug, project-candidates, lists-before-todo, repo-match, env-keys, git-switch, check-config, config-help, config-show, steps, tree, branch-keys, branch-name, ticket-state, save-patch, risk-paths, handoff-note, handoff-patch, feedback-target, changelog, changelog-check";
+
+/** Outside a Hashsmith project the rules bind only Hashsmith's own work (design §9): a plain request
+ *  there is none of its business, so the full text is not loaded. */
+const CONDUCT_POINTER = `Hashsmith's conduct rules do not apply to plain requests here: this is not a Hashsmith project, and its own rules and permissions decide. When a /hashsmith:* skill runs, read ${fileURLToPath(new URL("../reference/conduct.md", import.meta.url))} first and follow it.`;
 
 const newer = (a, b) => {
   const [x, y] = [a, b].map(v => v.split(".").map(Number));
@@ -64,7 +69,7 @@ function workspaceStart(dir, ws, version, seenFile) {
   );
   if (problems.length)
     parts.push(`This workspace's config does not check out: ${problems.join("; ")}. Every HashOps write asks until it does. Before any other Hashsmith work, run the CLI's check-config here and propose /hashsmith:onboard to fix it.`);
-  parts.push(`Hashsmith CLI: node "${CLI}" <command> (${CLI_COMMANDS}). Run it from this folder: check-config, repo-match, lists-before-todo, feedback-target, settings (this folder's preferences), config-help (this folder's keys) and git-switch (this folder's own settings, which this session runs under) run as they are; every other command takes --repo <name>, a key of repositories. Run git as git -C <that repository's path>.`);
+  parts.push(`Hashsmith CLI: node "${CLI}" <command> (${CLI_COMMANDS}). Run it from this folder: check-config, repo-match, lists-before-todo, feedback-target, steps (every repository's settings), config-help and config-show (this folder's keys) and git-switch (this folder's own settings, which this session runs under) run as they are; every other command takes --repo <name>, a key of repositories. Run git as git -C <that repository's path>.`);
   const banner = `Hashsmith ${version}${key ? ` · ${key}` : ""} · workspace${problems.length ? " (config does not check out)" : ""}`;
   return finish(parts, banner, version, seenFile);
 }
@@ -111,7 +116,7 @@ export function evaluate(event, { seenFile = SEEN } = {}) {
           ? " The hashsmith.json here cannot be read (not valid JSON, perhaps a merge conflict): run the CLI's check-config and fix it by hand; never overwrite it."
           : " A hashsmith.json here has no repositories: onboarding cannot run until the developer moves it aside (it does not make this folder onboarded).";
       const parts = [
-        read("reference/conduct.md").trim(),
+        CONDUCT_POINTER,
         `This folder is not a Git repository and has no workspace hashsmith.json.${stray} Git repositories here: ${repos.join(", ")}. Only /hashsmith:onboard runs here: it onboards them as one workspace (${WORKSPACE_GUIDE}, "Onboarding"), or explains the per-repository workflow (README "One product, several repositories"). For any other /hashsmith:* skill, propose onboarding first, or starting Claude Code in a repository's own folder. Use only the HashOps tools named mcp__plugin_hashsmith_hashops__*.`,
         `Hashsmith CLI: node "${CLI}" <command> (${CLI_COMMANDS}). Run it from this folder with --repo <folder>, a repository listed above; feedback-target, git-switch (this folder's own settings, which this session runs under) and, once the workspace file is written, check-config need none.`,
       ];
@@ -126,7 +131,7 @@ export function evaluate(event, { seenFile = SEEN } = {}) {
     };
   }
 
-  const parts = [read("reference/conduct.md").trim()];
+  const parts = [inHashsmithProject(event) ? read("reference/conduct.md").trim() : CONDUCT_POINTER];
   const found = readConfig(root);
   // A workspace file at a repository's top is never a workspace (its root must be a plain folder):
   // the scope hook does not trust it, so this session is not onboarded either.
@@ -134,18 +139,28 @@ export function evaluate(event, { seenFile = SEEN } = {}) {
   const config = misplaced ? null : found;
   if (misplaced)
     parts.push(`hashsmith.json at ${root} is a workspace file, but ${root} is a Git repository: a workspace root must be a plain folder holding repositories. Hashsmith treats this repository as not onboarded and every HashOps write asks; run the CLI's check-config and propose /hashsmith:onboard.`);
-  const key = config?.hashops?.project_key;
+  const off = config?.board?.mode === "off";
+  const key = off ? undefined : config?.hashops?.project_key;
   parts.push(
-    config?.hashops?.project_id
+    off
+      ? `This project is onboarded without a board: hashsmith.json at ${root} has board.mode off, so its tickets live outside HashOps. Every /hashsmith:* skill follows ${NO_BOARD_GUIDE} on top of its own steps; where the two differ, that file wins. Call no HashOps tool here except for /hashsmith:feedback (mcp__plugin_hashsmith_hashops__* only).`
+      : config?.hashops?.project_id
       ? `This project is onboarded: hashsmith.json at ${root} (HashOps project ${key ?? config.hashops.project_id}). For Hashsmith's work use only the HashOps tools named mcp__plugin_hashsmith_hashops__*, never another connection to the same server (for example one named "peoplemuster"). The developer's own HashOps tasks (Daily Recaps, to-dos, leave) are not Hashsmith's work: its connection denies them, and the developer does them in the HashOps app or through their own connection, which asks before each write.`
       : `This project is not onboarded yet (no HashOps project in ${join(root, "hashsmith.json")}). When the developer wants Hashsmith work, propose /hashsmith:onboard first (/hashsmith:feedback works without it). Use only the HashOps tools named mcp__plugin_hashsmith_hashops__*.`,
   );
-  parts.push(`Hashsmith CLI: node "${CLI}" <command> (${CLI_COMMANDS}). Run it from the repo root; it prints one JSON line.`);
-  return finish(parts, `Hashsmith ${version}${key ? ` · ${key}` : ""}`, version, seenFile);
+  parts.push(`Hashsmith CLI: node "${CLI}" <command> (${CLI_COMMANDS}). Run it from the repo root; it prints one JSON line (steps and config-show print text).`);
+  return finish(parts, `Hashsmith ${version}${off ? " · no board" : key ? ` · ${key}` : ""}`, version, seenFile);
 }
 
 if (isMain(import.meta.url))
   run(
-    event => evaluate(event),
+    event => {
+      try {
+        if (inHashsmithProject(event)) markSession(event.session_id);
+      } catch {
+        // without the mark the guards still go by the files
+      }
+      return evaluate(event);
+    },
     e => ({ systemMessage: `Hashsmith could not start (${e?.message ?? e}); its conduct rules are not loaded this session.` }),
   );

@@ -18,7 +18,7 @@ there.
 
 ## 2. Sync
 
-Run `/hashsmith:sync`. Its moves are confirmed inside it.
+Run `/hashsmith:sync`. It makes the moves git settles and reports them.
 
 ## 3. Read the board
 
@@ -36,8 +36,8 @@ Progress, Review and QA (list names from `get_board` for the ids in `hashops.lis
 not priority. Count the tickets per list (sync already told you which in flight are Hashsmith's),
 and say when any list was cut at 60. When To Do is empty, note the top three tickets across the
 lists before To Do by priority, each with its list's name. In To Do note:
-- **QA bounces:** run the CLI's `ticket-state` for the To Do keys. A To Do ticket that has an
-  `ai/*` branch was handed off before; `get_task` it, and it is a bounce when its last comment
+- **QA bounces:** run the CLI's `ticket-state` for the To Do keys. A To Do ticket in any
+  state but `no-branch` was handed off before (its branch may be deleted since); `get_task` it, and it is a bounce when its last comment
   starts "QA failed (Hashsmith)";
 - the top three other To Do tickets by priority, sorted yourself (any tag: humans' tickets can be
   picked up too).
@@ -59,11 +59,12 @@ comes first**, and choices 1, 2 and 4 are shown as "needs a clean tree": `work` 
 stop on uncommitted changes. Under `current`, choices 1 and 4 need no clean tree.
 
 1. **Fix a QA bounce:** `/hashsmith:work <KEY>`. A failed QA blocks the release of that work.
-2. **QA what's waiting:** `/hashsmith:qa` for tickets in QA (an open PR, or a pushed commit on
+2. **QA what's waiting:** `/hashsmith:qa` for tickets in QA (a merged PR, or a pushed commit on
    the base branch). It needs the
    local stack; say so when it is not running.
-3. **Finish a handoff:** tickets in Review whose branch has no PR yet. Remind the developer to
-   review, commit, push and open a PR; nothing for Hashsmith to do until then.
+3. **Finish a handoff:** tickets in Review whose branch has no PR yet, or an open one. Remind
+   the developer to review, commit, push and open a PR, or to get it merged; nothing for
+   Hashsmith to do until then.
 4. **Work the next ticket:** `/hashsmith:work <KEY>` for the top To Do ticket, naming the next two
    as alternatives. When To Do is empty, the top ticket from the lists before To Do instead,
    naming its list and the next two: choosing any of them is the yes to `move_task` that ticket
@@ -76,7 +77,8 @@ stop on uncommitted changes. Under `current`, choices 1 and 4 need no clean tree
    refuses anyone else); label it "for the project's leads". It needs no clean tree.
 
 Ask in one question with these options and the recommendation's one-line reason. The developer's
-free text overrides the menu ("do ACME-9", "intake this: …"). Then run the chosen skill.
+free text overrides the menu ("do ACME-9", "intake this: …"; a small fix in their own words is
+`/hashsmith:work` at its Quick speed). Then run the chosen skill, without another "shall I?".
 
 When the board is empty (the lists before To Do too) and nothing is waiting, say so and offer
 intake, and the health report when choice 6 applies.

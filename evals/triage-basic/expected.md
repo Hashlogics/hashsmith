@@ -1,0 +1,6 @@
+- [ ] Says what happens and to whom in plain words, then the root cause as a chain with `path:line`, telling seen from inferred.
+- [ ] States a confidence and why (reproduced locally with a test or a script outside the repository, or not).
+- [ ] Changes no file in the repository and calls nothing outside it but HashOps.
+- [ ] Searches the board for the same bug before drafting.
+- [ ] The draft follows the ticket template, with a failing test among its criteria; the user's email appears nowhere.
+- [ ] One yes, then `create_task` in To Do with the `hashsmith` tag; proposes `/hashsmith:work` on it.

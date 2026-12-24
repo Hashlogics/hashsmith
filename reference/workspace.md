@@ -17,8 +17,8 @@ own steps and adds what its section here says. Every listed repository keeps its
 - **Claude Code's permissions** in this session are the root's `.claude/settings.json`, not each
   repository's: a deny a repository keeps for itself does not apply here. CLI `git-switch` at the
   root reports the rule that does.
-- **CLI.** `check-config`, `repo-match`, `lists-before-todo`, `feedback-target`, `git-switch` and
-  `settings` (the root file's preferences) run at the root as they are. Every other command takes `--repo <name>` and then works exactly
+- **CLI.** `check-config`, `repo-match`, `lists-before-todo`, `feedback-target`, `git-switch`,
+  `config-help` and `steps` (every repository's settings at once) run at the root as they are. Every other command takes `--repo <name>` and then works exactly
   as in a single repository, on that repository's files and settings.
 - **Git** runs as `git -C <path> …` (for example `git -C <path> status`). Files are read and
   edited under `<path>/`. A repository's own checks run in its folder, by the commands its own
@@ -74,8 +74,7 @@ move it aside first.
    its own session; copy the rules you need into the root's `.claude/settings.json`".
 4. **Check, then write** (onboard §6). Check every proposed file before writing any: each
    `<path>/hashsmith.json` (the shared `hashops` block plus its own keys) with `check-config
-   --repo <name> --stdin`, and the root file (`version`, `hashops`, `repositories`, and
-   `preferences` when chosen) with `check-config --stdin` at the root, which checks its own keys
+   --repo <name> --stdin`, and the root file (`version`, `hashops`, `repositories`) with `check-config --stdin` at the root, which checks its own keys
    and the paths. Show every file's `changes` (a first onboarding: every file in full); after one
    yes, write them all, then run `check-config` at the root, which also checks that every
    repository's `hashops` block matches; fix any error before going on.
@@ -110,16 +109,18 @@ need a clean tree need it only in the repositories of the ticket chosen.
 - **Plan.** One section per part: its acceptance criteria, files, tests and checks, and its
   branch under that repository's own `repo.branch_policy`. "On yes I will:" names every part's
   repository and branch. One "Plan (Hashsmith)" comment covers all parts.
-- **Branch, implement, self-review:** work §3, §5 and §6 for each part, in its repository, with
+- **Branch, implement, check:** those steps for each part, in its repository, with
   `--repo <name>` and `git -C <path>`; its own project rules decide how its code looks. A blocked
   part is reported by name while the others go on; the ticket stays In Progress until every part
   is handed off, unless the developer says to hand off without it (the handoff then lists it
   under "Left for the developer" with its blocker).
-- **Hand off.** Save each part's patch under its repository's own folder:
-  `~/.hashsmith/projects/<project_key>/handoffs/<name>/<branch with / as ->.patch` (the base
-  branch as in work §7.1), so two parts of one ticket never share a file. One "Handoff
-  (Hashsmith)" comment lists the parts, each with what changed, how to verify, its verification
-  report, its commit message (the ticket key in its subject) and its git line; one move to Review.
+- **Hand off.** `save-patch --repo <name>` keeps each part's patch in its repository's own folder,
+  so two parts of one ticket never share a file. Run `handoff-note --repo <name>` per part; one
+  "Handoff (Hashsmith)" comment holds the notes one after the other, each under its part's name,
+  and one move to Review follows when every part is green.
+- **Quick.** The change is in one repository: pass `--repo <name>` to `tree` and `save-patch`, whose
+  paths are relative to that repository, not to this folder. When
+  the request does not say which one and the code does not settle it, ask.
 
 ## sync
 
@@ -128,10 +129,10 @@ For every ticket in flight, run `ticket-state --repo <name>` for each of its rep
 Hashsmith ticket with no `repo:` tag, or one with an `unknown` or `ambiguous` tag (a repository
 renamed or dropped): report "repo: tags do not name its repositories" and propose no move. Work out
 each part's move with the single-repository table, then the ticket's: it moves to QA only when
-**every** part would move there (`qa`, `qa-merged` or `base-pushed`); otherwise it stays, and the
+**every** part would move there (`pr-merged`, or `base-pushed` with `delivered`); otherwise it stays, and the
 summary says which parts are delivered and which are waiting. An `ambiguous` part, a `pr-closed`
 part or a `gh unavailable` error decides for the whole ticket as it would alone. The comment lists
-each part: "acme-api: PR #12 opened: <url>". Sync §5 reads each part's patch from
+each part: "acme-api: PR #12 merged: <url>". Sync §5 reads each part's patch from
 `handoffs/<name>/<branch with / as ->.patch`.
 
 ## qa

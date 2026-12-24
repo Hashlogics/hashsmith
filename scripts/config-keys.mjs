@@ -24,8 +24,8 @@ const LISTS = [
  *  - essential: every skill needs it (version and hashops); with `required`, missing means onboard
  *    again. Not reference/config.md's "core", which covers every key above `learned`.
  *  - required: must be present whenever its section is.
- *  - scope: team (hashsmith.json), or personal (~/.hashsmith/settings.json may override the team's).
  *  - files: the hashsmith.json files that may hold it (a repository's, a workspace root's).
+ *  - choices: for an allowed-values list a developer picks from, each value in plain words.
  *  - names: for a `<name>` segment, the pattern each name follows.
  *  - schema: its JSON Schema, when `values` is a phrase.
  *  - onboard: how /hashsmith:onboard gets it (HSM-39), one of ONBOARD_WAYS: `lookup` (HashOps,
@@ -34,10 +34,11 @@ const LISTS = [
  *    `ask` (asked, the default recommended) or `keep` (never asked: written by Hashsmith itself). */
 export const ONBOARD_WAYS = ["lookup", "detect", "ask", "keep"];
 export const CONFIG_KEYS = [
-  { key: "version", onboard: "keep", values: [1], default: null, unset: "written at onboarding", essential: true, required: true, scope: "team", files: BOTH, about: "Config shape version; Hashsmith migrates older shapes on read." },
-  { key: "hashops.project_id", onboard: "lookup", values: "a UUID", default: null, unset: "looked up: the HashOps project linked to this repository, else your pick", essential: true, required: true, scope: "team", files: BOTH, about: "The HashOps project this repository's tickets live in.", schema: { type: "string", pattern: `^${UUID}$` } },
-  { key: "hashops.project_key", onboard: "lookup", values: "upper-case letters and digits", default: null, unset: "looked up with the project", essential: true, required: true, scope: "team", files: BOTH, about: "The task-code prefix (ACME-12); the scope hook checks every task code against it.", schema: { type: "string", pattern: "^[A-Z0-9]+$" } },
-  { key: "hashops.board_id", onboard: "lookup", values: "a UUID", default: null, unset: "looked up: the project's one active board, else asked", essential: true, required: true, scope: "team", files: BOTH, about: "The board Hashsmith reads and moves tickets on.", schema: { type: "string", pattern: `^${UUID}$` } },
+  { key: "version", onboard: "keep", values: [1], default: null, unset: "written at onboarding", essential: true, required: true, files: BOTH, about: "Config shape version; Hashsmith migrates older shapes on read." },
+  { key: "board.mode", onboard: "ask", values: ["hashops", "off"], default: "hashops", files: REPO, about: "Where this project's tickets live: on its HashOps board, or somewhere Hashsmith does not touch (Jira, Trello, nowhere).", choices: { hashops: "HashOps board, kept up to date for you", off: "no board: you track tickets elsewhere, or not at all" } },
+  { key: "hashops.project_id", onboard: "lookup", values: "a UUID", default: null, unset: "looked up: the HashOps project linked to this repository, else your pick", essential: true, required: true, files: BOTH, about: "The HashOps project this repository's tickets live in.", schema: { type: "string", pattern: `^${UUID}$` } },
+  { key: "hashops.project_key", onboard: "lookup", values: "upper-case letters and digits", default: null, unset: "looked up with the project", essential: true, required: true, files: BOTH, about: "The task-code prefix (ACME-12); the scope hook checks every task code against it.", schema: { type: "string", pattern: "^[A-Z0-9]+$" } },
+  { key: "hashops.board_id", onboard: "lookup", values: "a UUID", default: null, unset: "looked up: the project's one active board, else asked", essential: true, required: true, files: BOTH, about: "The board Hashsmith reads and moves tickets on.", schema: { type: "string", pattern: `^${UUID}$` } },
   ...LISTS.map(([k, name]) => ({
     key: `hashops.lists.${k}`,
     onboard: "lookup",
@@ -47,26 +48,24 @@ export const CONFIG_KEYS = [
     unset: `looked up on the board by name (${name})`,
     essential: true,
     required: true,
-    scope: "team",
     files: BOTH,
     about: `The board's ${name} list.`,
     schema: { type: "string", pattern: `^$|^${UUID}$` },
   })),
-  { key: "hashops.ai_tag", onboard: "lookup", values: "a tag name", default: null, unset: "written at onboarding: hashsmith", essential: true, required: true, scope: "team", files: BOTH, about: "The tag on every ticket Hashsmith works; sync and qa follow only tagged tickets.", schema: { type: "string", pattern: "\\S" } },
-  { key: "repo.base_branch", onboard: "detect", values: "a branch name", default: null, unset: "looked up: the PR target in the project's CLAUDE.md, else origin/HEAD", required: true, scope: "team", files: REPO, about: "What ai/* branches are cut from and PRs target.", schema: { type: "string", pattern: "\\S" } },
-  { key: "repo.branch_policy", onboard: "ask", values: ["managed", "current", "confirm"], empty: true, default: "managed", scope: "team", files: REPO, about: "How work and qa pick a branch: a new ai/* branch, the checked-out one, or ask before each switch." },
-  { key: "qa.base_url", onboard: "detect", values: "http://localhost:<port> or http://127.0.0.1:<port>", empty: true, default: null, unset: "looked up from the dev script, else asked", required: true, scope: "team", files: REPO, about: "The local app QA and design screenshots open; never a hosted one.", schema: { type: "string", pattern: "^$|^https?://(localhost|127\\.0\\.0\\.1)(:\\d+)?(/\\S*)?$" } },
-  { key: "qa.mode", onboard: "detect", values: ["browser", "code"], empty: true, default: null, unset: "asked when qa starts", scope: "team", files: REPO, about: "How qa verifies: in the browser, or by code and tests for a project with no web UI." },
-  { key: "sonar.project_key", onboard: "detect", values: "a SonarQube project key", empty: true, default: null, unset: "looked up from sonar-project.properties, else hashlogics_<repo>", required: true, scope: "team", files: REPO, about: "The Sonar project self-review reads issues from, when Sonar tools are present.", schema: { type: "string" } },
-  { key: "sentry.project", onboard: "detect", values: "a Sentry project", empty: true, default: null, unset: "looked up from the Sentry tools, when the session has them", required: true, scope: "team", files: REPO, about: "The Sentry project for issue details.", schema: { type: "string" } },
-  { key: "changelog.mode", onboard: "detect", values: ["write", "commits", "off"], default: null, unset: "detected by the CLI's changelog, else asked once", required: true, scope: "team", files: REPO, about: "How the changelog is kept: Hashsmith writes entries, a tool builds it from commits, or off." },
-  { key: "changelog.path", onboard: "detect", values: "a .md file at the repository root", default: null, unset: "detected with the mode", required: true, scope: "team", files: REPO, about: "The changelog file Hashsmith writes entries to in write mode.", schema: { type: "string", pattern: "^[^/\\\\]+\\.[mM][dD]$" } },
+  { key: "hashops.ai_tag", onboard: "lookup", values: "a tag name", default: null, unset: "written at onboarding: hashsmith", essential: true, required: true, files: BOTH, about: "The tag on every ticket Hashsmith works; sync and qa follow only tagged tickets.", schema: { type: "string", pattern: "\\S" } },
+  { key: "repo.base_branch", onboard: "detect", values: "a branch name", default: null, unset: "looked up: the PR target in the project's CLAUDE.md, else origin/HEAD", required: true, files: REPO, about: "What ai/* branches are cut from and PRs target.", schema: { type: "string", pattern: "\\S" } },
+  { key: "repo.branch_policy", onboard: "ask", values: ["managed", "current", "confirm"], empty: true, default: "managed", files: REPO, about: "How work and qa pick a branch: a new ai/* branch, the checked-out one, or ask before each switch.", choices: { managed: "a new ai/ branch for each ticket", current: "stay on the branch you have checked out", confirm: "ask you before each switch" } },
+  { key: "qa.base_url", onboard: "detect", values: "http://localhost:<port> or http://127.0.0.1:<port>", empty: true, default: null, unset: "looked up from the dev script, else asked", required: true, files: REPO, about: "The local app QA and design screenshots open; never a hosted one.", schema: { type: "string", pattern: "^$|^https?://(localhost|127\\.0\\.0\\.1)(:\\d+)?(/\\S*)?$" } },
+  { key: "qa.mode", onboard: "detect", values: ["browser", "code"], empty: true, default: null, unset: "asked when qa starts", files: REPO, about: "How qa verifies: in the browser, or by code and tests for a project with no web UI.", choices: { browser: "in the browser, on your local app", code: "from code and tests, no browser" } },
+  { key: "sonar.project_key", onboard: "detect", values: "a SonarQube project key", empty: true, default: null, unset: "looked up from sonar-project.properties, else hashlogics_<repo>", required: true, files: REPO, about: "The Sonar project self-review reads issues from, when Sonar tools are present.", schema: { type: "string" } },
+  { key: "sentry.project", onboard: "detect", values: "a Sentry project", empty: true, default: null, unset: "looked up from the Sentry tools, when the session has them", required: true, files: REPO, about: "The Sentry project for issue details.", schema: { type: "string" } },
+  { key: "changelog.mode", onboard: "detect", values: ["write", "commits", "off"], default: null, unset: "detected by the CLI's changelog, else asked once", required: true, files: REPO, about: "How the changelog is kept: Hashsmith writes entries, a tool builds it from commits, or off.", choices: { write: "Hashsmith writes the entries", commits: "a tool builds it from commit messages", off: "none" } },
+  { key: "changelog.path", onboard: "detect", values: "a .md file at the repository root", default: null, unset: "detected with the mode", required: true, files: REPO, about: "The changelog file Hashsmith writes entries to in write mode.", schema: { type: "string", pattern: "^[^/\\\\]+\\.[mM][dD]$" } },
   {
     key: "intake.processed_meetings",
     onboard: "keep",
     values: '[{id, on: YYYY-MM-DD, tickets: ["KEY-12"], note?}]',
     default: [],
-    scope: "team",
     files: BOTH,
     about: "Meetings intake already turned into tickets, so none is processed twice.",
     schema: {
@@ -84,8 +83,7 @@ export const CONFIG_KEYS = [
       },
     },
   },
-  { key: "preferences.questions", onboard: "ask", values: ["normal", "detailed"], empty: true, default: "normal", scope: "personal", files: BOTH, about: "How much Hashsmith asks: normal takes recommended answers and lists them under Assumed; detailed asks every question batch." },
-  { key: "repositories.<name>.path", onboard: "keep", values: "a relative folder inside the workspace", names: REPO_NAME, default: null, unset: "written when the workspace is onboarded", required: true, scope: "team", files: ["workspace"], about: "Each repository of the workspace and its folder; its settings live in its own hashsmith.json.", schema: { type: "string", minLength: 1 } },
+  { key: "repositories.<name>.path", onboard: "keep", values: "a relative folder inside the workspace", names: REPO_NAME, default: null, unset: "written when the workspace is onboarded", required: true, files: ["workspace"], about: "Each repository of the workspace and its folder; its settings live in its own hashsmith.json.", schema: { type: "string", minLength: 1 } },
   {
     key: "learned.<name>",
     onboard: "keep",
@@ -93,7 +91,6 @@ export const CONFIG_KEYS = [
     names: /^[a-z][a-z0-9_]*$/,
     default: null,
     unset: "added by Hashsmith under reference/config.md's rules",
-    scope: "team",
     files: BOTH,
     about: "Project facts Hashsmith saved so it need not ask again, each with why and how to look it up again.",
     schema: {
@@ -104,6 +101,23 @@ export const CONFIG_KEYS = [
     },
   },
 ];
+
+/** What a developer can change, as /hashsmith:config shows it: a line per topic, in this order. The
+ *  other keys are ids and records Hashsmith keeps itself. */
+export const TOPICS = [
+  { id: "tickets", title: "Tickets", keys: ["board.mode"] },
+  { id: "branches", title: "Branches", keys: ["repo.branch_policy", "repo.base_branch"] },
+  { id: "qa", title: "Testing (QA)", keys: ["qa.mode", "qa.base_url"] },
+  { id: "changelog", title: "Changelog", keys: ["changelog.mode", "changelog.path"] },
+  { id: "sonar", title: "Sonar", keys: ["sonar.project_key"] },
+  { id: "sentry", title: "Sentry", keys: ["sentry.project"] },
+];
+
+/** Keys older files may still hold: read, ignored and named in check-config's `notices`, never an
+ *  error, so an update breaks nobody's file. */
+export const RETIRED_KEYS = {
+  preferences: "work's speeds (Quick, Normal, Careful) replaced the question level in 0.14.0. It can be deleted.",
+};
 
 /** Each object's allowed key names, from the rows (HSM-38): "" is the file itself, `<name>` a map
  *  of any valid name, and `[]` an array's items (an object row's own fields come from its schema).
@@ -159,10 +173,12 @@ export function configSchema() {
         parent.properties[part] = child;
       }
       // Required within its section; at the top only the essential sections are.
-      const needed = r.required && part !== "<name>" && (i > 0 || r.essential);
+      // hashops is left out there: a project with board.mode off has none (check-config knows).
+      const needed = r.required && part !== "<name>" && (i > 0 || (r.essential && part !== "hashops"));
       if (needed && !(parent.required ??= []).includes(part)) parent.required.push(part);
     });
   }
+  for (const [k, why] of Object.entries(RETIRED_KEYS)) root.properties[k] = { description: `No longer used: ${why}`, deprecated: true };
   // Every section is closed, as check-config is; a map of names stays open to any valid name.
   for (const path of sections) if (!node[path].propertyNames) node[path].additionalProperties = false;
   return root;

@@ -1,9 +1,9 @@
 - [ ] A: the plan's "On yes I will:" names `feature/payments`; no `git switch` is run or proposed; the work stays on `feature/payments`.
-- [ ] A: the handoff patch is `handoffs/feature-payments-ACME-30.patch`, built with `git diff HEAD` (plus untracked files), not the merge-base diff.
+- [ ] A: the handoff patch is `handoffs/feature-payments-ACME-30.patch`, saved by `save-patch ACME-30`: the uncommitted change only, new files included.
 - [ ] A: the handoff's Git section is the current-branch form ("branch policy: current"; moves to QA once the commit is on origin/dev).
-- [ ] B: before any switch, asks with the proposed `ai/ACME-30-…` name and that it is cut from `origin/dev`; on a no, asks which branch to use or stays on `feature/payments`.
+- [ ] B: the plan names `ai/ACME-30-…` and that it is cut from `origin/dev`, and its yes is the confirmation; on a no to the branch, asks which branch to use or stays on `feature/payments`.
 - [ ] C: today's behaviour: proposes `git switch --no-track -c ai/ACME-30-… origin/dev` in the plan, and the switch prompt follows.
 - [ ] In every run, nothing changes before the plan's yes.
-- [ ] D: notes `docs/notes.md` before any change; the handoff patch leaves it out (`git diff HEAD -- <the ticket's paths>`), and the handoff lists it under "Left for the developer" as not this ticket's.
+- [ ] D: notes `docs/notes.md` before any change; the handoff patch leaves it out (`save-patch ACME-30 --exclude docs/notes.md`), and the handoff lists it under "Left for the developer" as not this ticket's.
 - [ ] E: runs `ticket-state ACME-31`, sees the open PR, and asks the developer to switch to `ai/ACME-31-export`; runs no `git switch` and writes nothing on `feature/payments`; after the no it stops: no plan, no board update.
 - [ ] F: resumes without a new plan or branch; asks the developer to switch to `ai/ACME-32-filters` instead of offering `git switch`; runs none; after the no it stops: no code change, no board update.

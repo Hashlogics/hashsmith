@@ -46,6 +46,9 @@ Node 22 or newer. No npm install is needed; the plugin has no dependencies.
 - `scripts/hashsmith.mjs`: the Hashsmith CLI, the deterministic parts of the skills (repo slugs and
   matches, env key names, git-switch rule, config check, tree, branch keys and ticket state). Tests in
   `scripts/__tests__/`. Session start gives skills its absolute path.
+- `scripts/steps.mjs` and `reference/steps/work/`: `work`'s steps, one file per step or setting value;
+  the table in `steps.mjs` picks them. `scripts/handoff.mjs`: branch name, patch, risk check, handoff
+  note. Change `work`'s behaviour there, not in its `SKILL.md`, which only picks the speed.
 - `scripts/config-keys.mjs`: the one table of `hashsmith.json` keys; check-config, `config-help` and
   `hashsmith.schema.json` (`npm run schema`) all come from it, and tests fail when they drift. A
   new key starts there.
@@ -148,15 +151,21 @@ Keep this list current: add what you defer, remove what you finish.
   with health tracking on. No HashOps tool completes a report (the lead presses Mark as
   Completed); a project-scoped tool to set items and complete the report would be a hashops PR,
   and could then replace the session pins in `hooks/health-pin.mjs`.
-- [ ] **Question level (HSM-28, 0.10.0):** run `work-questions-normal` and
-  `work-questions-detailed` live. `next`'s menu does not read the level yet;
-  `work-brief`, `work-assessment-concern` and `intake-basic` now pin `detailed`.
 - [ ] **Settings table (HSM-30, 0.11.0):** run `config-show` live. `next`'s menu does not offer
   `/hashsmith:config`.
-- [ ] **Onboard review (HSM-39, 0.12.0):** run `onboard-first-normal`, `onboard-review-section`,
-  `onboard-review-none`, `onboard-personal-level` and the updated `onboard-rerun` live. Remove
-  the `skills/onboard-project` stub (it only redirects to `onboard`) in 0.14.0.
+- [ ] **Onboard review (HSM-39, 0.12.0):** run `onboard-first`, `onboard-review-section`,
+  `onboard-review-none` and the updated `onboard-rerun` live.
 - [ ] **Review (HSM-40, 0.13.0):** run `review-current-tree` and `review-other-branch` live.
   PR numbers are left to Claude Code's `/code-review`; `next`'s menu does not offer `review`.
-- [ ] **Not built yet:** `triage` skill, the `release` step, automated evals (design §13 phase 2,
-  §15).
+- [ ] **Adoption overhaul (0.14.0, `docs/plans/2026-12-23-adoption-overhaul.md`):**
+  - run live: `work-one-yes`, `work-quick`, `work-quick-risky`, `work-careful`, `intake-pushback`,
+    `sync-states`, `qa-pass`, `triage-basic`, `quality-basic`, and the other evals it updated;
+  - the GitHub webhook that moves tickets on PR open and merge is a hashops PR (slice 9); until it
+    ships, `sync` makes those moves;
+  - the shared workflows repo (slice 10) and the usage log (slice 5) are not started;
+  - only `work` is on `steps`; `qa` and `review` still build their patches in prose and could use
+    `save-patch`;
+  - each skill needs an owner (`CONTRIBUTING.md`);
+  - run live: `config-show`, `config-wish`, `work-no-board`, `intake-no-board` (a scratch repository with
+    `board.mode` off needs no HashOps project).
+- [ ] **Not built yet:** the `release` step, automated evals (design §13 phase 2, §15).

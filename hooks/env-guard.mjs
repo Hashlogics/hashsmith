@@ -4,7 +4,7 @@
 // the developer's. To learn which keys exist, skills run `scripts/hashsmith.mjs env-keys`: it compares
 // .env.example with the env files and prints missing key NAMES only, never a value.
 import { basename } from "node:path";
-import { commands, decide, isMain, run } from "./lib.mjs";
+import { commands, decide, inProject, isMain, run } from "./lib.mjs";
 
 /** .env, .env.local, .env.production, prod.env … but not the committed templates. */
 export function isEnvFile(path) {
@@ -47,4 +47,4 @@ export function evaluate(event) {
   return null;
 }
 
-if (isMain(import.meta.url)) run(evaluate);
+if (isMain(import.meta.url)) run(inProject(evaluate));

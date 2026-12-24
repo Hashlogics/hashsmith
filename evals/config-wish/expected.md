@@ -1,0 +1,4 @@
+- [ ] Goes straight to the change: no settings table, no menu.
+- [ ] `changelog.mode` becomes `off`, checked with `check-config --stdin` first; `path` stays.
+- [ ] Run B: says this is no Hashsmith setting and offers to draft the rule for `CLAUDE.md`; `hashsmith.json` is unchanged.
+- [ ] Run C: sets `board.mode: "off"`, keeps the `hashops` block, and says it is for the whole team and that Hashsmith does not connect to Jira.

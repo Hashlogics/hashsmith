@@ -9,10 +9,13 @@ plugin that takes work from requirements to a reviewed pull request, keeping the
 step at every stage:
 
 - **Requirements → tickets.** Paste notes, a client doc or a Slack thread, or name a HashOps
-  meeting. Hashsmith reads the code, asks its questions once, and creates clear tickets in To Do.
-- **Tickets → code.** It plans a ticket, waits for your yes, implements it in the project's own
+  meeting. Hashsmith reads the code, tells you what it would and would not build, and creates clear
+  tickets in To Do.
+- **Small fixes, right away.** Say what is wrong; it fixes it, runs the checks and gives you the
+  commit message. No ticket, no plan to approve.
+- **Tickets → code.** It plans a ticket, waits for your one yes, implements it in the project's own
   style, runs the project's checks until green, and hands the change to you, unstaged.
-- **Code → QA.** Once your PR is open, it runs the ticket's checks in a real browser on your local
+- **Code → QA.** Once your PR is merged, it runs the ticket's checks in a real browser on your local
   app, attaches screenshots to the ticket, and moves it to Done or back to To Do.
 - **The board follows along.** Every ticket it touches moves through To Do → In Progress → Review
   → QA → Done, with a comment at each step.
@@ -20,8 +23,8 @@ step at every stage:
 **You stay in charge.** Hashsmith never commits, pushes, deploys or touches a real environment. You
 review every change and do the commit, the push and the PR yourself.
 
-**Status: 0.13.0** (`onboard`, `intake`, `next`, `work`, `sync`, `design`, `qa`,
-`feedback`, `health-check`, `config`, `review`). Next: `triage`. Changes: [`CHANGELOG.md`](CHANGELOG.md).
+**Status: 0.14.0** (`onboard`, `intake`, `next`, `work`, `sync`, `design`, `qa`, `review`,
+`triage`, `quality`, `feedback`, `health-check`, `config`). Changes: [`CHANGELOG.md`](CHANGELOG.md).
 
 ## How it fits together
 
@@ -68,7 +71,7 @@ review every change and do the commit, the push and the PR yourself.
    `peoplemuster` from the in-app Connect dialog): Hashsmith has its own connection, so that its
    project guard applies. Keep the other one for your own HashOps tasks (Daily Recaps, to-dos,
    leave): Hashsmith's connection denies them.
-4. **Restart Claude Code.** The first line of a new session says `Hashsmith 0.8.1`.
+4. **Restart Claude Code.** The first line of a new session says `Hashsmith 0.14.0`.
 
 Optional tools you install yourself (Hashsmith does not declare them, so you never run two
 copies): a SonarQube MCP server (issues on changed files during self-review) and the official
@@ -87,15 +90,14 @@ says so.
 2. Run `/hashsmith:onboard`. It:
    - finds the project's HashOps project from its repository link, and its active board;
    - maps the board's lists, offering to add a **QA** list and a **`hashsmith`** tag if they are missing;
-   - fills in the base branch, the local URL and the tool keys, and asks the rest (branch policy,
-     changelog, how much Hashsmith asks), each with a recommended answer;
+   - fills in the base branch, the local URL and the tool keys, and takes the recommended
+     answer for the rest (branch policy, changelog), listed for you to change;
    - checks your machine and prints a readiness report: pass, fail or blocked for each item, with
      the fix;
    - checks `hashsmith.json`, shows it and writes it after your yes.
 
-   **To change a setting later, run `/hashsmith:onboard` again.** It checks the HashOps ids
-   quietly, shows every setting in one table and asks "Change any?"; only the sections you pick
-   are asked again, then you see each change as `key: old → new` before one yes writes it.
+   **To change a setting later, run `/hashsmith:config`.** Run `/hashsmith:onboard` again when the
+   HashOps project, board or lists changed.
 3. Commit `hashsmith.json` with your next PR. Teammates then skip the lookup.
 
 If the project's `.claude/settings.json` denies `git switch`, move `Bash(git switch *)` from deny to
@@ -104,19 +106,43 @@ you when that is needed.
 
 ### How much Hashsmith asks
 
-`"preferences": {"questions": "normal"}` in `hashsmith.json` (the default) lets Hashsmith take each
-recommended answer and list it under **Assumed** next to the one yes it asks for: when a ticket's
-assessment is OK, `work` shows the brief and the plan together. `"detailed"` asks every question batch. To choose for
-yourself only, run `/hashsmith:onboard`, pick **preferences** and answer "just for you": it writes
-`~/.hashsmith/settings.json` after your yes (or put the same block there yourself); the CLI's
-`settings` shows which value applies and where it comes from. Both levels still ask before every HashOps write, every
-branch switch and on every assessment Concern or Stop.
+One plan, one yes. Before it writes anything for a ticket, Hashsmith shows what it understood, what
+it will change and what it will post or move; your yes covers all of it, handoff included. It asks
+again only when something the plan did not say comes up, for the branch switch prompt, and when it
+thinks the ticket itself is wrong. A question with a safe answer is not asked but listed under
+**Assumed**. (The old `preferences.questions` setting is gone; you can delete it.)
 
-### Every setting: `/hashsmith:config`
+`work` has three speeds. Hashsmith picks one and says which; your word wins ("quick", "careful"):
 
-`/hashsmith:config` shows every `hashsmith.json` key with its allowed values, its default, this
-project's value and where that comes from (`team`, `personal`, `default`, or `unset`: looked up
-when needed), plus the learned keys. It changes nothing; `/hashsmith:onboard` changes a value.
+| Speed | For | You are asked |
+| --- | --- | --- |
+| **Quick** | a small fix in your own words, no ticket: `/hashsmith:work the export button is cut off on mobile` | nothing: you get the change, the check results and a commit message |
+| **Normal** | tickets, or a bigger change in your own words with "no ticket" | one yes, on the plan |
+| **Careful** | login, permissions, payments, secrets, migrations, large changes | whether to build it, then the plan; a second reviewer reads the result |
+
+A Quick change that turns out to touch a risky area, or to be big, stops and offers Careful.
+
+### Make it fit your project: `/hashsmith:config`
+
+`/hashsmith:config` shows one short table of what you can change, asks what you want different, and
+changes it. Or say it straight away: `/hashsmith:config stay on my current branch`.
+
+| Setting | Choices (the default first) |
+| --- | --- |
+| Tickets | on the HashOps board, or no board |
+| Branches | a new `ai/` branch per ticket, your checked-out branch, or ask before each switch |
+| Testing (QA) | in the browser on your local app, or from code and tests |
+| Changelog | Hashsmith writes it, a tool builds it from commits, or none |
+| Sonar, Sentry | the project's name there, when you use them |
+
+These are shared: once you commit `hashsmith.json`, everyone on the project gets them. For one task
+only, say it in the request: "quick", "careful", "no ticket". How code should look belongs in the
+project's `CLAUDE.md`. `/hashsmith:config all` lists every key, ids included.
+
+**No board.** For a project tracked in Jira, Trello or nowhere, choose "no board". You paste a ticket
+or describe the work; `work`, `intake`, `triage`, `quality`, `review` and `qa` do the same job and
+give you the result in chat, ready to paste. Hashsmith does not connect to the other tool, and `sync`
+and `health-check` need HashOps. Not available in a workspace of several repositories.
 
 **Editor support.** `hashsmith.json`'s JSON Schema ships with the plugin. The plugin's folder
 changes with each version, so keep a copy and refresh it after an update:
@@ -125,7 +151,7 @@ changes with each version, so keep a copy and refresh it after an update:
 node <Hashsmith CLI> config-help --schema > ~/.hashsmith/hashsmith.schema.json
 ```
 
-`/hashsmith:config` prints this command with the real `<Hashsmith CLI>` path. In VS Code, add to
+`/hashsmith:config schema` prints this command with the real `<Hashsmith CLI>` path. In VS Code, add to
 your user settings (with your home folder's absolute path):
 
 ```json
@@ -165,23 +191,25 @@ always just say what you want instead.
 | Command | What it does |
 | --- | --- |
 | `/hashsmith:next` | Reads the board and proposes, in this order: fix a QA bounce, QA what's waiting, finish a handoff, work the next ticket (from a list before To Do, such as Backlog, when To Do is empty), intake, or fill the health report when the project has none |
-| `/hashsmith:intake` | Paste notes, a doc or a Slack thread, or name a HashOps meeting. Hashsmith reads the code, checks the board for duplicates, asks its questions once, shows draft tickets, and creates them in To Do after your yes |
-| `/hashsmith:work [KEY-12]` | Briefs you on the ticket in plain words, then plans it and waits for your yes. Then it creates `ai/KEY-12-…` (you approve), implements, runs the project's checks and a fresh-eyes review until green, and hands off in Review with the change unstaged |
-| `/hashsmith:sync` | Moves tickets to match git, after your yes: Review → QA once the PR is open |
+| `/hashsmith:intake` | Paste notes, a doc or a Slack thread, or name a HashOps meeting. Hashsmith reads the code, checks the board for duplicates, says whether and how it would build each, and shows the draft tickets in the same message; your one yes creates them in To Do. "Just make the tickets" skips its opinion |
+| `/hashsmith:work [KEY-12 \| what to fix]` | A small fix in your words: done right away, with the checks and a commit message. A ticket: one plan, your one yes, then it creates `ai/KEY-12-…` (you approve the switch), implements, runs the project's checks until green, and hands off in Review with the change unstaged |
+| `/hashsmith:sync` | Moves tickets to match git and tells you what moved: Review → QA once the PR is merged. `next` and `qa` run it for you |
 | `/hashsmith:design` | Designs or polishes a screen. Your project's design rules come first, then your own, then Hashsmith's taste kit. It takes screenshots at desktop and mobile widths and does up to three critique rounds. `work` runs it for UI tickets |
-| `/hashsmith:qa [KEY-12]` | On your local app only: switches to the PR branch (you approve) and logs in as the right test user. Then it runs each acceptance criterion with screenshots attached to the ticket, and moves the ticket to Done or back to To Do with the failing steps. A project with no web UI is checked against its code and tests instead |
+| `/hashsmith:qa [KEY-12]` | Checks merged work on your local app only, from the up-to-date base branch, logged in as the right test user. After your yes to the steps it runs each acceptance criterion, attaches screenshots, and moves the ticket to Done or back to To Do with the failing steps. A project with no web UI is checked against its code and tests instead |
 | `/hashsmith:review [KEY-12 \| branch]` | Reviews a change outside a ticket flow: your branch (with its uncommitted changes), a teammate's branch, or a ticket's work before QA. It runs your project's checks when the code is checked out (otherwise they show as blocked), gets a fresh-eyes review against the ticket's acceptance criteria, and reports findings with file and line. Changes nothing; it posts the result on the ticket only after your yes |
 | `/hashsmith:feedback [what went wrong]` | Files one ticket per point on the Hashsmith board's Backlog, with you as the reporter, after your yes. Written in general terms (no client, project or code specifics), with a concrete before/after edit to the skill. Works in any repo |
 | `/hashsmith:health-check` | Fills in the project's HashOps health report (leads only). It audits the repo against each checklist item with evidence, asks you what the code can't show, shows the draft and projected score, and marks the items after your yes. You press **Mark as Completed** in HashOps |
-| `/hashsmith:onboard` | Set up the project's `hashsmith.json`, or review every setting and change the ones you pick (your own question level too). Was `/hashsmith:onboard-project` until 0.12.0 |
-| `/hashsmith:config` | Shows every `hashsmith.json` setting: allowed values, default, this project's value and where it comes from, and how to set your own. Read-only |
+| `/hashsmith:onboard` | Set up the project's `hashsmith.json`, or review every setting and change the ones you pick |
+| `/hashsmith:config [what you want different]` | Shows what you can change in one short table, and changes it: tickets, branches, QA, changelog, tools |
+| `/hashsmith:triage <Sentry link or error>` | Finds the root cause of a production bug in the code, says how sure it is, and drafts one ticket. Changes no code |
+| `/hashsmith:quality` | Turns your project's lint, Sonar and coverage findings into at most five tickets worth doing, best first. Fixes nothing itself |
 
 ### A ticket's life
 
 ```
 notes, docs, meetings ──/intake──▶ To Do
 To Do ──/work──▶ In Progress ──checks green──▶ Review        (handoff comment, branch ai/KEY-12-slug)
-Review ──you commit, push, open a PR──▶ /sync ──▶ QA
+Review ──you commit, push, open a PR; it is merged──▶ /sync ──▶ QA
 QA ──/qa passes──▶ Done
 QA ──/qa fails──▶ To Do                                       (the failing steps; /work fixes them first)
 ```
@@ -191,21 +219,29 @@ working tree, because your uncommitted change would otherwise follow it to the n
 
 ## What the guardrails do
 
-These hooks run in every session, in every project, whatever you ask:
+These hooks run in every onboarded project, whatever you ask. In a repository without a
+`hashsmith.json` the git and env guards stay out of your way:
 
 | Hook | Does |
 | --- | --- |
 | `session-start.mjs` | Loads the conduct rules, checks the session is one repo, shows what's new since your last version |
 | `git-guard.mjs` | Allows read-only git. Asks before creating or switching to an `ai/*` branch. Denies every other git write |
 | `env-guard.mjs` | Denies reading `.env*` files (templates such as `.env.example` are fine). Asks before deploys, `db push` and operator scripts |
-| `hashops-scope.mjs` | Lets Hashsmith's HashOps connection call only the ~20 tools its skills use: approvals, people, HR records, policies and the rest are denied, even for admins. Asks when a call reaches a project, board or ticket other than this project's, and before a HashOps write through your own connection (for example `peoplemuster`) in an onboarded repo |
+| `hashops-scope.mjs` | Lets this project's own ticket writes through without a prompt. Lets Hashsmith's HashOps connection call only the ~20 tools its skills use: approvals, people, HR records, policies and the rest are denied, even for admins. Asks when a call reaches a project, board or ticket other than this project's, and before a HashOps write through your own connection (for example `peoplemuster`) in an onboarded repo |
 | `config-guard.mjs` | Blocks tokens, keys, emails and credential-named keys from `hashsmith.json`, which is committed |
 
 A project's own `.claude/settings.json` deny rules still win.
 
 ## Updates
 
-When a release is announced, update with auto-update or `/plugin marketplace update hashlogics`.
+When a release is announced, update with auto-update, or run these in your terminal and restart
+Claude Code:
+
+```
+claude plugin marketplace update hashlogics
+claude plugin update hashsmith@hashlogics
+```
+
 Your next session starts with a short "what's new".
 
 ## Troubleshooting
@@ -234,3 +270,4 @@ is saved to `~/.hashsmith/feedback/` for you to hand to the maintainer.
 Start with [`CLAUDE.md`](CLAUDE.md) (commands, rules, open work), then
 [`docs/architecture.md`](docs/architecture.md) (how the pieces fit) and
 [`docs/design.md`](docs/design.md) (the spec and every decision behind it).
+[`CONTRIBUTING.md`](CONTRIBUTING.md) says how a change gets in and who looks after each skill.

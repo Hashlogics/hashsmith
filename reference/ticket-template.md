@@ -40,6 +40,6 @@ Test approach
 Open questions
 - …
 
-Assumed (Hashsmith, at the normal question level)
+Assumed (Hashsmith)
 - <question> — <the recommended answer taken>
 ```

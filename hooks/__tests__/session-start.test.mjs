@@ -30,6 +30,15 @@ describe("session-start", () => {
     assert.doesNotMatch(out.hookSpecificOutput.additionalContext, /Hashsmith conduct/);
   });
 
+  it("with board.mode off, loads the conduct rules and points every skill to the no-board guide", () => {
+    const out = start(repo({ version: 1, board: { mode: "off" } }));
+    const ctx = out.hookSpecificOutput.additionalContext;
+    assert.match(ctx, /# Hashsmith conduct/);
+    assert.match(ctx, /onboarded without a board[\s\S]*reference\/no-board\.md/);
+    assert.doesNotMatch(ctx, /not onboarded yet/);
+    assert.match(out.systemMessage, /· no board/);
+  });
+
   it("in a folder holding repositories, lists them and lets only onboarding run", () => {
     const dir = tmp();
     for (const d of ["acme-web", "acme-api", ".hidden", "notes"]) mkdirSync(join(dir, d));
@@ -41,7 +50,8 @@ describe("session-start", () => {
     gitDir(join(dir, ".hidden"));
     const out = start(dir);
     const ctx = out.hookSpecificOutput.additionalContext;
-    assert.match(ctx, /# Hashsmith conduct/);
+    assert.doesNotMatch(ctx, /# Hashsmith conduct/);
+    assert.match(ctx, /do not apply to plain requests here[\s\S]*reference\/conduct\.md first/);
     assert.match(ctx, /Git repositories here: acme-api, acme-web, main\./);
     assert.match(ctx, /Only \/hashsmith:onboard runs here: it onboards them as one workspace \(.*reference\/workspace\.md/);
     assert.match(ctx, /with --repo <folder>/);
@@ -130,9 +140,16 @@ describe("session-start", () => {
     });
   });
 
-  it("loads the conduct rules and proposes onboarding when there is no config", () => {
+  it("keeps the conduct rules on when hashsmith.json is there but broken", () => {
+    const dir = repo();
+    writeFileSync(join(dir, "hashsmith.json"), "<<<<<<< HEAD");
+    assert.match(start(dir).hookSpecificOutput.additionalContext, /# Hashsmith conduct/);
+  });
+
+  it("with no config, proposes onboarding and leaves plain requests alone", () => {
     const ctx = start(repo()).hookSpecificOutput.additionalContext;
-    assert.match(ctx, /# Hashsmith conduct/);
+    assert.doesNotMatch(ctx, /# Hashsmith conduct/);
+    assert.match(ctx, /do not apply to plain requests here/);
     assert.match(ctx, /not onboarded/);
     assert.match(ctx, /mcp__plugin_hashsmith_hashops__/);
   });

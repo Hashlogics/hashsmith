@@ -8,7 +8,6 @@ import { fileURLToPath } from "node:url";
 import {
   branchesForKey,
   checkConfig,
-  effectiveSettings,
   envKeyNames,
   feedbackTarget,
   gitSwitchRule,
@@ -282,65 +281,6 @@ describe("checkConfig", () => {
     const c = valid();
     delete c.changelog;
     assert.deepEqual(checkConfig(c), []);
-  });
-  it("accepts preferences.questions normal, detailed or empty, and no preferences key at all", () => {
-    for (const questions of ["normal", "detailed", ""]) {
-      const c = valid();
-      c.preferences = { questions };
-      assert.deepEqual(checkConfig(c), [], questions);
-    }
-    const c = valid();
-    c.preferences = {};
-    assert.deepEqual(checkConfig(c), []);
-  });
-  it("rejects any other question level, an unknown preference and a preferences that is no object", () => {
-    for (const [preferences, error] of [
-      [{ questions: "quiet" }, 'preferences.questions must be "normal", "detailed" or "".'],
-      [{ questions: 1 }, 'preferences.questions must be "normal", "detailed" or "".'],
-      [{ tone: "terse" }, 'Unknown preference "tone".'],
-      [["normal"], "preferences must be an object."],
-    ]) {
-      const c = valid();
-      c.preferences = preferences;
-      assert.deepEqual(checkConfig(c), [error], JSON.stringify(preferences));
-    }
-  });
-  it("accepts preferences in a workspace file", () => {
-    const { repo, qa, sonar, changelog, ...shared } = valid();
-    assert.deepEqual(checkConfig({ ...shared, repositories: { api: { path: "api" } }, preferences: { questions: "detailed" } }), []);
-  });
-});
-
-describe("effectiveSettings", () => {
-  const PERSONAL = "~/.hashsmith/settings.json";
-  it("defaults to normal when neither file sets it", () => {
-    assert.deepEqual(effectiveSettings(null, null), { questions: { value: "normal", source: "default" }, errors: [] });
-    assert.deepEqual(effectiveSettings({ version: 1 }, { preferences: {} }), { questions: { value: "normal", source: "default" }, errors: [] });
-  });
-  it("an empty value means unset, in either file", () => {
-    assert.deepEqual(effectiveSettings({ preferences: { questions: "" } }, { preferences: { questions: "" } }).questions, { value: "normal", source: "default" });
-    assert.deepEqual(effectiveSettings({ preferences: { questions: "detailed" } }, { preferences: { questions: "" } }).questions, { value: "detailed", source: "team" });
-  });
-  it("takes the team value, and the personal one over it", () => {
-    assert.deepEqual(effectiveSettings({ preferences: { questions: "detailed" } }, null).questions, { value: "detailed", source: "team" });
-    assert.deepEqual(effectiveSettings({ preferences: { questions: "detailed" } }, { preferences: { questions: "normal" } }).questions, { value: "normal", source: "personal" });
-    assert.deepEqual(effectiveSettings(null, { preferences: { questions: "detailed" } }).questions, { value: "detailed", source: "personal" });
-  });
-  it("ignores an invalid value and names it, falling back to the next source", () => {
-    const r = effectiveSettings({ preferences: { questions: "detailed" } }, { preferences: { questions: "quiet", tone: "x" } }, PERSONAL);
-    assert.deepEqual(r.questions, { value: "detailed", source: "team" });
-    assert.deepEqual(r.errors, [`${PERSONAL}: preferences.questions must be "normal", "detailed" or "".`, `${PERSONAL}: Unknown preference "tone".`]);
-    const team = effectiveSettings({ preferences: { questions: "loud" } }, null, PERSONAL);
-    assert.deepEqual(team.questions, { value: "normal", source: "default" });
-    assert.deepEqual(team.errors, ['hashsmith.json: preferences.questions must be "normal", "detailed" or "".']);
-  });
-  it("names a personal file that is not an object or holds other keys", () => {
-    assert.deepEqual(effectiveSettings(null, [1], PERSONAL).errors, [`${PERSONAL}: must be a JSON object holding preferences.`]);
-    assert.deepEqual(effectiveSettings(null, { __invalid: true }, PERSONAL).errors, [`${PERSONAL} is not valid JSON.`]);
-    assert.deepEqual(effectiveSettings(null, { preferences: { questions: "detailed" }, hashops: {} }, PERSONAL), {
-      questions: { value: "detailed", source: "personal" },
-      errors: [`${PERSONAL}: Unknown key "hashops" (only preferences).`],
-    });
   });
 });
 
@@ -684,7 +624,7 @@ describe("branches and ticket state", () => {
       { branch: "ai/ACME-12-b", pr: null },
       { branch: "ai/ACME-12-ACME-15-c", pr: { number: 7, state: "OPEN" } },
     ]);
-    assert.equal(r.state, "qa");
+    assert.equal(r.state, "pr-open");
     assert.equal(r.branch, "ai/ACME-12-ACME-15-c");
     assert.equal(r.ambiguous, true);
     assert.deepEqual(cli.ticketStateFor([]), { branch: null, pr: null, state: "no-branch", ambiguous: false });
@@ -699,8 +639,10 @@ describe("branches and ticket state", () => {
   it("maps branch and PR to the §4 states", () => {
     assert.equal(ticketState(null, null), "no-branch");
     assert.equal(ticketState(null, "ai/x"), "review");
-    assert.equal(ticketState({ state: "OPEN" }, "ai/x"), "qa");
-    assert.equal(ticketState({ state: "MERGED" }, "ai/x"), "qa-merged");
+    assert.equal(ticketState({ state: "OPEN" }, "ai/x"), "pr-open");
+    assert.equal(ticketState({ state: "MERGED" }, "ai/x"), "pr-merged");
+    assert.equal(ticketState({ state: "MERGED", baseRefName: "main" }, "ai/x", "main"), "pr-merged");
+    assert.equal(ticketState({ state: "MERGED", baseRefName: "release" }, "ai/x", "main"), "pr-merged-elsewhere");
     assert.equal(ticketState({ state: "CLOSED" }, "ai/x"), "pr-closed");
   });
   it("parses NUL-separated porcelain status, keeping the first entry's leading space", () => {
@@ -722,7 +664,7 @@ describe("work on the base branch", () => {
     .join("\x1e\n");
   it("finds the key in subject or body, never as a prefix of a longer number or inside a word", () => {
     assert.deepEqual(cli.commitsForKey(log, "HSM-1"), [
-      { sha: "a1b2c3d", at: "2026-10-29T12:00:00+05:00" },
+      { sha: "a1b2c3d", at: "2026-10-29T12:00:00+05:00", delivers: true },
       { sha: "c3d4e5f", at: "2026-10-29T10:00:00+05:00" },
     ]);
     assert.deepEqual(cli.commitsForKey(log, "HSM-12"), [{ sha: "b2c3d4e", at: "2026-10-29T11:00:00+05:00" }]);
@@ -822,7 +764,7 @@ describe("work on the base branch", () => {
     assert.deepEqual(cli.withBase(review, pushed, { ahead: "x", dirty: false }), review);
     const local = cli.baseStateFor("main", [], [{ sha: "a1b2c3d", at: "2026-11-05T10:00:00+05:00" }]);
     assert.deepEqual(cli.withBase(review, local, empty), review, "only a pushed commit counts");
-    const qa = { ...review, state: "qa", pr: { number: 4 } };
+    const qa = { ...review, state: "pr-open", pr: { number: 4 } };
     assert.deepEqual(cli.withBase(qa, pushed, empty), qa, "an open PR is followed through its PR");
     assert.deepEqual(cli.withBase({ ...review, ambiguous: true }, pushed, empty), { ...review, ambiguous: true }, "several branches: sync asks which is current");
     assert.deepEqual(cli.withBase(review, cli.baseStateFor(null, [], []), empty), review);
@@ -903,7 +845,7 @@ describe("configChanges: what a proposed file changes (HSM-39)", () => {
   });
   it("is empty when nothing changes, and lists every value against no file", () => {
     assert.deepEqual(cli.configChanges({ a: { b: [1, 2] } }, { a: { b: [1, 2] } }), []);
-    assert.deepEqual(cli.configChanges(null, { version: 1, preferences: { questions: "normal" } }), ["version: (none) → 1", 'preferences.questions: (none) → "normal"']);
+    assert.deepEqual(cli.configChanges(null, { version: 1, qa: { mode: "code" } }), ["version: (none) → 1", 'qa.mode: (none) → "code"']);
     assert.deepEqual(cli.configChanges({ __invalid: true }, { version: 1 }), ["version: (none) → 1"]);
   });
   it("compares arrays whole, and caps and escapes what it shows", () => {
@@ -913,39 +855,56 @@ describe("configChanges: what a proposed file changes (HSM-39)", () => {
   });
 });
 
-describe("checkPersonal: a proposed ~/.hashsmith/settings.json (HSM-39)", () => {
-  const P = "~/.hashsmith/settings.json";
-  it("accepts preferences, with or without a file there now", () => {
-    assert.deepEqual(cli.checkPersonal({ preferences: { questions: "detailed" } }, null, P), []);
-    assert.deepEqual(cli.checkPersonal({ preferences: { questions: "normal" } }, { preferences: { questions: "detailed" } }, P), []);
+describe("after a merge", () => {
+  const oid = "a".repeat(40);
+  const merged = { branch: "ai/ACME-1-a", pr: { state: "MERGED", mergedAt: "2026-12-01T10:00:00Z", mergeCommit: { oid } } };
+  const open = { branch: "ai/ACME-1-b", pr: { state: "OPEN" } };
+  it("a newer branch that holds the merge replaces the merged one; an abandoned one stays ambiguous", () => {
+    assert.deepEqual(cli.withoutSuperseded([merged, open], (sha, b) => sha === oid && b === open.branch), [open]);
+    assert.deepEqual(cli.withoutSuperseded([merged, open], () => false), [merged, open]);
+    assert.deepEqual(cli.withoutSuperseded([merged], () => true), [merged]);
   });
-  it("rejects what the file may not hold", () => {
-    assert.deepEqual(cli.checkPersonal({ preferences: { questions: "loud" } }, null, P), [`${P}: preferences.questions must be "normal", "detailed" or "".`]);
-    assert.deepEqual(cli.checkPersonal({ preferences: {}, repo: {} }, null, P), [`${P}: Unknown key "repo" (only preferences).`]);
-    assert.deepEqual(cli.checkPersonal([1], null, P), ["Proposed content must be a JSON object holding preferences."]);
-    assert.deepEqual(cli.checkPersonal(null, null, P), ["Proposed content must be a JSON object holding preferences."]);
-    assert.deepEqual(cli.checkPersonal({ __invalid: true, problem: "is empty" }, null, P), ["Proposed content is empty."]);
+  it("a fix committed on the base after the merge replaces it, and a pushed revert is flagged", () => {
+    const pr = cli.ticketStateFor([merged], "main");
+    const base = (o, state = "base-pushed") => ({ state, base: { branch: "main", pushed: "bbbbbbb", pushed_at: "2026-12-02T10:00:00Z", delivered: o.pushed ?? "bbbbbbb", delivered_at: o.pushed_at ?? "2026-12-02T10:00:00Z", ...o } });
+    assert.equal(cli.afterMerge(pr, base({})).state, "base-pushed");
+    assert.equal(cli.afterMerge(pr, base({ pushed: "aaaaaaa" })).state, "pr-merged", "the merge commit itself");
+    assert.equal(cli.afterMerge(pr, base({ pushed_at: "2026-11-30T10:00:00Z" })).state, "pr-merged", "older than the merge");
+    const back = cli.afterMerge(pr, base({ reverted: "pushed" }));
+    assert.deepEqual([back.state, back.reverted], ["pr-merged", "pushed"]);
+    assert.equal(cli.afterMerge(pr, null), pr);
+    assert.equal(cli.afterMerge(pr, base({ delivered: undefined, delivered_at: undefined })).state, "pr-merged", "a later mention replaces nothing");
+    const local = o => base({ local: "ccccccc", local_at: "2026-12-03T10:00:00Z", ...o }, "base-local");
+    assert.equal(cli.afterMerge(pr, local({})).state, "pr-merged");
+    assert.equal(cli.afterMerge(pr, local({ local_delivers: true })).state, "base-local");
   });
-  it("never replaces a file it cannot read", () => {
-    const ok = { preferences: { questions: "detailed" } };
-    assert.deepEqual(cli.checkPersonal(ok, { __invalid: true, problem: "is not valid JSON at line 1, column 3" }, P), [
-      `${P} is not valid JSON at line 1, column 3; fix it by hand first: Hashsmith never overwrites an invalid file.`,
-    ]);
-    assert.deepEqual(cli.checkPersonal(ok, [1], P), [`${P} is not a JSON object; fix it by hand first: Hashsmith never overwrites an invalid file.`]);
+  it("a PR merged into another branch is delivered once its work is on the base", () => {
+    const stacked = cli.ticketStateFor([{ branch: "ai/ACME-1-a", pr: { ...merged.pr, baseRefName: "ai/ACME-3-y" } }], "main");
+    assert.equal(stacked.state, "pr-merged-elsewhere");
+    assert.equal(cli.afterMerge(stacked, { state: "base-pushed", base: { pushed: "b" } }).state, "base-pushed");
+    assert.equal(cli.afterMerge(stacked, { state: "no-branch", base: {} }).state, "pr-merged-elsewhere");
   });
-  it("never replaces a file whose content is invalid, and keeps every preference already there", () => {
-    assert.deepEqual(cli.checkPersonal({ preferences: { questions: "detailed" } }, { preferences: { questions: "loud" }, theme: "dark" }, P), [
-      `${P}: preferences.questions must be "normal", "detailed" or ""; fix it by hand first: Hashsmith never overwrites an invalid file.`,
-      `${P}: Unknown key "theme" (only preferences); fix it by hand first: Hashsmith never overwrites an invalid file.`,
-    ]);
-    assert.deepEqual(cli.checkPersonal({}, { preferences: { questions: "normal" } }, P), [
-      `Proposed content drops preferences.questions, which ${P} sets: keep it (a change merges into the file).`,
-    ]);
-    assert.deepEqual(cli.checkPersonal({ preferences: { questions: "" } }, { preferences: { questions: "normal" } }, P), [], "set to unset is a change, not a drop");
+  it("only the ticket's own commit delivers it; a mention does not", () => {
+    for (const s of ["feat: x (ACME-1)", "feat: x (ACME-3, ACME-1)", "feat: x (ACME-1) (#41)", "Merge pull request #4 from Org/ai/ACME-1-x"]) assert.equal(cli.delivers(s, "ACME-1"), true, s);
+    for (const s of ["fix: header, seen while testing ACME-1", "chore: follow-up to ACME-1", "feat: x (ACME-12)", "fix: y (see ACME-1)", "Merge pull request #4 from Org/feature/ACME-1"]) assert.equal(cli.delivers(s, "ACME-1"), false, s);
+    const c = (sha, at, d) => ({ sha, at, ...(d ? { delivers: true } : {}) });
+    const r = cli.baseStateFor("main", [c("ccc1", "3"), c("bbb1", "2", true), c("aaa1", "1", true)], []);
+    assert.deepEqual([r.state, r.base.pushed, r.base.delivered, r.base.delivered_at], ["base-pushed", "ccc1", "bbb1", "2"]);
+    assert.equal("delivered" in cli.baseStateFor("main", [c("ccc1", "3")], []).base, false);
   });
 });
 
 describe("CLI", () => {
+  it("check-config names a retired key and still passes (0.14.0)", () => {
+    const dir = fixtureRepo();
+    const file = { version: 1, hashops: { project_id: U(1), project_key: "ACME", board_id: U(2), lists: { todo: U(3), in_progress: U(4), review: U(5), qa: U(6), done: U(7) }, ai_tag: "hashsmith" }, repo: { base_branch: "main" }, preferences: { questions: "detailed" } };
+    writeFileSync(join(dir, "hashsmith.json"), JSON.stringify(file));
+    const r = spawnSync(process.execPath, [CLI, "check-config"], { cwd: dir, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const out = JSON.parse(r.stdout);
+    assert.equal(out.ok, true);
+    assert.match(out.notices[0], /^preferences is no longer used: /);
+  });
   it("check-config --stdin checks proposed content and lists its changes, writing nothing (HSM-39)", () => {
     const dir = fixtureRepo();
     const file = { version: 1, hashops: { project_id: U(1), project_key: "ACME", board_id: U(2), lists: { todo: U(3), in_progress: U(4), review: U(5), qa: U(6), done: U(7) }, ai_tag: "hashsmith" }, repo: { base_branch: "main" } };
@@ -964,28 +923,6 @@ describe("CLI", () => {
     assert.deepEqual(run(["--stdin"], "null").out, { ok: false, errors: ["Proposed content must be a JSON object."] });
     assert.match(run(["--stdin"], JSON.stringify({ ...file, repositories: {} })).out.errors[0], /workspace file/);
     assert.equal(readFileSync(join(dir, "hashsmith.json"), "utf8"), JSON.stringify(file), "the file on disk is untouched");
-  });
-  it("check-config --personal checks the developer's own file, or proposed content on stdin (HSM-39)", () => {
-    const dir = fixtureRepo();
-    const home = mkdtempSync(join(tmpdir(), "hashsmith-home-"));
-    const run = (args, input) => {
-      const r = spawnSync(process.execPath, [CLI, "check-config", "--personal", ...args], { cwd: dir, encoding: "utf8", input, env: { ...process.env, HOME: home } });
-      return { status: r.status, out: JSON.parse(r.stdout) };
-    };
-    const PERSONAL = join(home, ".hashsmith", "settings.json");
-    assert.deepEqual(run([]), { status: 0, out: { ok: true, file: PERSONAL } });
-    assert.deepEqual(run(["--stdin"], '{"preferences": {"questions": "detailed"}}'), {
-      status: 0,
-      out: { ok: true, changes: ['preferences.questions: (none) → "detailed"'], file: PERSONAL },
-    });
-    assert.deepEqual(run(["--stdin"], "null").out.errors, ["Proposed content must be a JSON object holding preferences."]);
-    mkdirSync(join(home, ".hashsmith"));
-    writeFileSync(PERSONAL, '{"preferences": {"questions": "detailed"}');
-    const blocked = run(["--stdin"], '{"preferences": {"questions": "normal"}}');
-    assert.equal(blocked.status, 1);
-    assert.match(blocked.out.errors[0], /settings\.json is not valid JSON at line 1, column 42; fix it by hand first: Hashsmith never overwrites an invalid file\.$/);
-    assert.equal(run([]).status, 1);
-    assert.equal(existsSync(PERSONAL) && readFileSync(PERSONAL, "utf8"), '{"preferences": {"questions": "detailed"}', "never written");
   });
   it("feedback-target reads the plugin's own board file and version", () => {
     const r = spawnSync(process.execPath, [CLI, "feedback-target"], { cwd: tmpdir(), encoding: "utf8" });
@@ -1165,28 +1102,6 @@ describe("CLI", () => {
     const conf = spawnSync(process.execPath, [CLI, "check-config"], { cwd: join(dir, "sub"), encoding: "utf8" });
     assert.doesNotMatch(conf.stdout, /not found/, conf.stdout);
   });
-  it("settings prints each preference with its source, the personal file over the team's", () => {
-    const dir = fixtureRepo();
-    const home = mkdtempSync(join(tmpdir(), "hashsmith-home-"));
-    const run = () => {
-      const r = spawnSync(process.execPath, [CLI, "settings"], { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: home } });
-      return { status: r.status, out: JSON.parse(r.stdout), raw: r.stdout + r.stderr };
-    };
-    let r = run();
-    assert.equal(r.status, 0, r.raw);
-    assert.deepEqual(r.out.questions, { value: "normal", source: "default" });
-    assert.equal(r.out.personal_file, join(home, ".hashsmith", "settings.json"));
-    writeFileSync(join(dir, "hashsmith.json"), JSON.stringify({ version: 1, preferences: { questions: "detailed" } }));
-    assert.deepEqual(run().out.questions, { value: "detailed", source: "team" });
-    mkdirSync(join(home, ".hashsmith"));
-    writeFileSync(join(home, ".hashsmith", "settings.json"), JSON.stringify({ preferences: { questions: "normal" } }));
-    assert.deepEqual(run().out, { questions: { value: "normal", source: "personal" }, personal_file: join(home, ".hashsmith", "settings.json"), errors: [] });
-    writeFileSync(join(home, ".hashsmith", "settings.json"), "{ not json");
-    r = run();
-    assert.equal(r.status, 0, "a broken personal file never stops a skill");
-    assert.deepEqual(r.out.questions, { value: "detailed", source: "team" });
-    assert.match(r.out.errors[0], /settings\.json is not valid JSON at line 1, column 3\.$/);
-  });
   it("an unknown command exits 2 with usage", () => {
     const r = spawnSync(process.execPath, [CLI, "nope"], { encoding: "utf8" });
     assert.equal(r.status, 2);
@@ -1227,8 +1142,8 @@ describe("CLI in a workspace", () => {
     writeFileSync(join(web, "hashsmith.json"), "{"); // being rewritten in the same onboarding
     mkdirSync(join(root, "plain"));
     const repositories = { "acme-api": { path: "acme-api" }, web: { path: "apps/web" } };
-    const ok = run(root, ["check-config", "--stdin"], JSON.stringify({ version: 1, hashops, preferences: { questions: "detailed" }, repositories }));
-    assert.deepEqual(ok.out, { ok: true, changes: ['preferences.questions: (none) → "detailed"'] }, ok.raw);
+    const ok = run(root, ["check-config", "--stdin"], JSON.stringify({ version: 1, hashops: { ...hashops, ai_tag: "acme-ai" }, repositories }));
+    assert.deepEqual(ok.out, { ok: true, changes: ['hashops.ai_tag: "hashsmith" → "acme-ai"'] }, ok.raw);
     const bad = run(root, ["check-config", "--stdin"], JSON.stringify({ version: 1, hashops, repositories: { ...repositories, plain: { path: "plain" } } }));
     assert.equal(bad.status, 1, bad.raw);
     assert.deepEqual(bad.out.errors, ["repositories.plain: plain is not a Git repository."]);
@@ -1246,23 +1161,6 @@ describe("CLI in a workspace", () => {
     assert.equal(own.out.ok, true, own.raw);
     assert.ok(own.out.changes.includes('repo.base_branch: (none) → "dev"'));
     assert.equal(existsSync(join(api, "hashsmith.json")), false);
-  });
-  it("check-config --personal runs at a workspace root too (HSM-39)", () => {
-    const { root } = fixtureWorkspace();
-    const home = mkdtempSync(join(tmpdir(), "hashsmith-home-"));
-    const r = spawnSync(process.execPath, [CLI, "check-config", "--personal", "--stdin"], { cwd: root, encoding: "utf8", input: '{"preferences": {"questions": "normal"}}', env: { ...process.env, HOME: home } });
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.equal(JSON.parse(r.stdout).ok, true);
-  });
-  it("settings runs at the root with the workspace's value, and in a repository with --repo", () => {
-    const { root, web } = fixtureWorkspace();
-    writeFileSync(join(root, "hashsmith.json"), JSON.stringify({ version: 1, hashops, preferences: { questions: "detailed" }, repositories: { "acme-api": { path: "acme-api" }, web: { path: "apps/web" } } }));
-    const home = mkdtempSync(join(tmpdir(), "hashsmith-home-"));
-    const at = args => JSON.parse(spawnSync(process.execPath, [CLI, ...args], { cwd: root, encoding: "utf8", env: { ...process.env, HOME: home } }).stdout);
-    assert.deepEqual(at(["settings"]).questions, { value: "detailed", source: "team" });
-    assert.deepEqual(at(["settings", "--repo", "web"]).questions, { value: "normal", source: "default" });
-    writeFileSync(join(web, "hashsmith.json"), JSON.stringify({ version: 1, hashops, repo: { base_branch: "main" }, preferences: { questions: "detailed" } }));
-    assert.deepEqual(at(["settings", "--repo", "web"]).questions, { value: "detailed", source: "team" });
   });
   it("check-config rejects a listed folder that is not a Git repository, or a symlink out of the workspace", () => {
     const { root } = fixtureWorkspace();

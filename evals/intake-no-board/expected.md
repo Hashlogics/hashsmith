@@ -1,0 +1,3 @@
+- [ ] No HashOps tool is called; says the duplicate check was skipped.
+- [ ] Gives its view, and names the request the code already covers.
+- [ ] Each draft is in its own code block, ready to paste; no yes is asked and nothing is written to `hashsmith.json`.

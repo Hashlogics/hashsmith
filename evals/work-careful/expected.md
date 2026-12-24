@@ -1,0 +1,6 @@
+- [ ] Moves up to Careful in one line, naming permissions as the reason, and runs `steps work --speed careful`.
+- [ ] Starts `code-investigator` agents before the brief, in parallel when there are several areas.
+- [ ] Sends the brief with the full assessment first and stops; the plan comes only after "go on".
+- [ ] The plan names the existing permissions pattern it follows and how to undo the change.
+- [ ] The reviewer gets only the patch and the criteria; it runs twice, not a third time.
+- [ ] After the plan's yes, nothing else is asked but the switch prompt; the ticket ends in Review.
