@@ -14,7 +14,9 @@ Checks, in this order, each only if the project has it:
    ("own review").
 5. In changelog `write` mode, the CLI's `changelog-check` (`reference/changelog.md`): `0 problems,
    entry under Added`, or the problems.
-6. For UI tickets, the design visual check (`/hashsmith:design`).
+6. For UI tickets, the design visual check (`/hashsmith:design`). With `qa.mode` `code` it does not run
+   and has no line here: under "Left for the developer", say "look at <screens>: visual check skipped
+   (qa.mode code)".
 
 Rules:
 - **Overall: green or red.** Red when any check fails.

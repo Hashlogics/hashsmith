@@ -20,11 +20,11 @@ step at every stage:
 - **The board follows along.** Every ticket it touches moves through To Do → In Progress → Review
   → QA → Done, with a comment at each step.
 
-**You stay in charge.** Hashsmith never commits, pushes, deploys or touches a real environment. You
-review every change and do the commit, the push and the PR yourself.
+**You stay in charge.** Hashsmith never pushes, deploys or touches a real environment, and commits only
+when you say so. You review every change; the push and the PR are yours.
 
-**Status: 0.14.0** (`onboard`, `intake`, `next`, `work`, `sync`, `design`, `qa`, `review`,
-`triage`, `quality`, `feedback`, `health-check`, `config`). Changes: [`CHANGELOG.md`](CHANGELOG.md).
+**Status: 0.15.0** (`onboard`, `intake`, `next`, `work`, `sync`, `design`, `qa`, `review`,
+`triage`, `quality`, `security`, `feedback`, `health-check`, `config`). Changes: [`CHANGELOG.md`](CHANGELOG.md).
 
 ## How it fits together
 
@@ -35,7 +35,7 @@ review every change and do the commit, the push and the PR yourself.
               └──▶ browser (Playwright: design screenshots, QA on localhost)
 ```
 
-- **The plugin** adds `/hashsmith:*` commands, two helper agents, guardrail hooks and two MCP
+- **The plugin** adds `/hashsmith:*` commands, helper agents, guardrail hooks and two MCP
   servers to every Claude Code session.
 - **This repo is also a marketplace**, named `hashlogics`: a Git repo that lists plugins. Claude
   Code installs from it with your own GitHub access; there is no server and nothing is published.
@@ -71,7 +71,7 @@ review every change and do the commit, the push and the PR yourself.
    `peoplemuster` from the in-app Connect dialog): Hashsmith has its own connection, so that its
    project guard applies. Keep the other one for your own HashOps tasks (Daily Recaps, to-dos,
    leave): Hashsmith's connection denies them.
-4. **Restart Claude Code.** The first line of a new session says `Hashsmith 0.14.0`.
+4. **Restart Claude Code.** The first line of a new session says `Hashsmith 0.15.0`.
 
 Optional tools you install yourself (Hashsmith does not declare them, so you never run two
 copies): a SonarQube MCP server (issues on changed files during self-review) and the official
@@ -131,6 +131,7 @@ changes it. Or say it straight away: `/hashsmith:config stay on my current branc
 | --- | --- |
 | Tickets | on the HashOps board, or no board |
 | Branches | a new `ai/` branch per ticket, your checked-out branch, or ask before each switch |
+| Commits | Hashsmith commits when you say yes, or you commit yourself |
 | Testing (QA) | in the browser on your local app, or from code and tests |
 | Changelog | Hashsmith writes it, a tool builds it from commits, or none |
 | Sonar, Sentry | the project's name there, when you use them |
@@ -140,7 +141,7 @@ only, say it in the request: "quick", "careful", "no ticket". How code should lo
 project's `CLAUDE.md`. `/hashsmith:config all` lists every key, ids included.
 
 **No board.** For a project tracked in Jira, Trello or nowhere, choose "no board". You paste a ticket
-or describe the work; `work`, `intake`, `triage`, `quality`, `review` and `qa` do the same job and
+or describe the work; `work`, `intake`, `triage`, `quality`, `security`, `review` and `qa` do the same job and
 give you the result in chat, ready to paste. Hashsmith does not connect to the other tool, and `sync`
 and `health-check` need HashOps. Not available in a workspace of several repositories.
 
@@ -203,13 +204,14 @@ always just say what you want instead.
 | `/hashsmith:config [what you want different]` | Shows what you can change in one short table, and changes it: tickets, branches, QA, changelog, tools |
 | `/hashsmith:triage <Sentry link or error>` | Finds the root cause of a production bug in the code, says how sure it is, and drafts one ticket. Changes no code |
 | `/hashsmith:quality` | Turns your project's lint, Sonar and coverage findings into at most five tickets worth doing, best first. Fixes nothing itself |
+| `/hashsmith:security [area]` | Audits the code for security flaws, whatever the stack: who can reach what, injection, secrets, data leaks, packages, CI. Shows confirmed flaws with file, line and fix, then what a person must check and what it could not check. The report stays on your machine; it offers tickets for the serious ones. Fixes nothing itself |
 
 ### A ticket's life
 
 ```
 notes, docs, meetings ──/intake──▶ To Do
 To Do ──/work──▶ In Progress ──checks green──▶ Review        (handoff comment, branch ai/KEY-12-slug)
-Review ──you commit, push, open a PR; it is merged──▶ /sync ──▶ QA
+Review ──commit (you, or Hashsmith on your yes); you push, open a PR; it is merged──▶ /sync ──▶ QA
 QA ──/qa passes──▶ Done
 QA ──/qa fails──▶ To Do                                       (the failing steps; /work fixes them first)
 ```
@@ -225,7 +227,7 @@ These hooks run in every onboarded project, whatever you ask. In a repository wi
 | Hook | Does |
 | --- | --- |
 | `session-start.mjs` | Loads the conduct rules, checks the session is one repo, shows what's new since your last version |
-| `git-guard.mjs` | Allows read-only git. Asks before creating or switching to an `ai/*` branch. Denies every other git write |
+| `git-guard.mjs` | Allows read-only git. Asks before creating or switching to an `ai/*` branch, and before a commit of files named one by one. Denies every other git write: push, amend, `--no-verify`, reset, stash and the rest |
 | `env-guard.mjs` | Denies reading `.env*` files (templates such as `.env.example` are fine). Asks before deploys, `db push` and operator scripts |
 | `hashops-scope.mjs` | Lets this project's own ticket writes through without a prompt. Lets Hashsmith's HashOps connection call only the ~20 tools its skills use: approvals, people, HR records, policies and the rest are denied, even for admins. Asks when a call reaches a project, board or ticket other than this project's, and before a HashOps write through your own connection (for example `peoplemuster`) in an onboarded repo |
 | `config-guard.mjs` | Blocks tokens, keys, emails and credential-named keys from `hashsmith.json`, which is committed |
@@ -251,6 +253,7 @@ Your next session starts with a short "what's new".
 | "Hashsmith … is inactive" | Start Claude Code in the project's own folder |
 | "Run `/mcp`, choose `plugin:hashsmith:hashops`…" | Sign in again (step 3 above) |
 | A readiness check is **blocked** | It could not run; the report says what to start (for example the local stack) |
+| Hashsmith says it cannot commit: denied in a settings file | Move `Bash(git add *)` and `Bash(git commit *)` from `deny` to `ask` in the file it names |
 | A `git switch` is denied | The project denies it: see "Set up a project" |
 | HashOps says a write tool doesn't exist, or writes stop working | Your Connected apps level for this connection is Read only: in HashOps, open your profile → Connected apps and set Claude Code to **Work** |
 | A HashOps call is denied: "only allows the tools its skills use" (for example logging time or a to-do) | Hashsmith's connection is for ticket work only. Log your Daily Recap or to-do in the HashOps app, or through your own HashOps connection (for example `peoplemuster`), which asks before each write in an onboarded project |

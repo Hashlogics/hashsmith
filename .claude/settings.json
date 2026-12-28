@@ -1,8 +1,6 @@
 {
   "permissions": {
     "deny": [
-      "Bash(git add *)",
-      "Bash(git commit *)",
       "Bash(git push *)",
       "Bash(git pull *)",
       "Bash(git stash *)",
@@ -25,6 +23,6 @@
       "Bash(git apply --index *)",
       "Bash(git apply --cached *)"
     ],
-    "ask": ["Bash(git switch *)"]
+    "ask": ["Bash(git switch *)", "Bash(git add *)", "Bash(git commit *)"]
   }
 }

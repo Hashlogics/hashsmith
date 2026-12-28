@@ -219,7 +219,7 @@ export function workspaceProblems(root, ws) {
  */
 export function commands(line) {
   const out = [];
-  for (const segment of splitSegments(String(line ?? ""))) {
+  for (const segment of splitSegments(String(line ?? "").replace(CLI_INPUT, "$1"))) {
     let tokens = tokenize(segment);
     while (tokens.length) {
       if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[0])) tokens = tokens.slice(1);
@@ -234,6 +234,9 @@ export function commands(line) {
   }
   return out;
 }
+// Text given to the Hashsmith CLI on stdin (a commit message, a handoff's facts) is data, not
+// commands: a quoted heredoc on a line that runs only the CLI. Any other heredoc is still read as commands.
+const CLI_INPUT = /^([ \t]*node[ \t]+(?:"[^"\n|;&<>`$]*\/hashsmith\.mjs"|[^\s"'|;&<>`$-][^\s"'|;&<>`$]*\/hashsmith\.mjs)[ \t][^\n|;&<>`$]*)<<'(\w+)'[ \t]*\n(?:[\s\S]*?\n)??\2[ \t]*$/gm;
 const WRAPPERS = new Set(["sudo", "env", "command", "exec", "time", "nice", "xargs", "nohup"]);
 
 function splitSegments(line) {

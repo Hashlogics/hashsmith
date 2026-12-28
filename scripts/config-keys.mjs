@@ -55,6 +55,7 @@ export const CONFIG_KEYS = [
   { key: "hashops.ai_tag", onboard: "lookup", values: "a tag name", default: null, unset: "written at onboarding: hashsmith", essential: true, required: true, files: BOTH, about: "The tag on every ticket Hashsmith works; sync and qa follow only tagged tickets.", schema: { type: "string", pattern: "\\S" } },
   { key: "repo.base_branch", onboard: "detect", values: "a branch name", default: null, unset: "looked up: the PR target in the project's CLAUDE.md, else origin/HEAD", required: true, files: REPO, about: "What ai/* branches are cut from and PRs target.", schema: { type: "string", pattern: "\\S" } },
   { key: "repo.branch_policy", onboard: "ask", values: ["managed", "current", "confirm"], empty: true, default: "managed", files: REPO, about: "How work and qa pick a branch: a new ai/* branch, the checked-out one, or ask before each switch.", choices: { managed: "a new ai/ branch for each ticket", current: "stay on the branch you have checked out", confirm: "ask you before each switch" } },
+  { key: "repo.commits", onboard: "ask", values: ["ask", "never"], empty: true, default: "ask", files: REPO, about: "Whether Hashsmith may commit a finished change after the developer's yes; it never pushes.", choices: { ask: "Hashsmith commits when you say yes", never: "you commit yourself" } },
   { key: "qa.base_url", onboard: "detect", values: "http://localhost:<port> or http://127.0.0.1:<port>", empty: true, default: null, unset: "looked up from the dev script, else asked", required: true, files: REPO, about: "The local app QA and design screenshots open; never a hosted one.", schema: { type: "string", pattern: "^$|^https?://(localhost|127\\.0\\.0\\.1)(:\\d+)?(/\\S*)?$" } },
   { key: "qa.mode", onboard: "detect", values: ["browser", "code"], empty: true, default: null, unset: "asked when qa starts", files: REPO, about: "How qa verifies: in the browser, or by code and tests for a project with no web UI.", choices: { browser: "in the browser, on your local app", code: "from code and tests, no browser" } },
   { key: "sonar.project_key", onboard: "detect", values: "a SonarQube project key", empty: true, default: null, unset: "looked up from sonar-project.properties, else hashlogics_<repo>", required: true, files: REPO, about: "The Sonar project self-review reads issues from, when Sonar tools are present.", schema: { type: "string" } },
@@ -107,6 +108,7 @@ export const CONFIG_KEYS = [
 export const TOPICS = [
   { id: "tickets", title: "Tickets", keys: ["board.mode"] },
   { id: "branches", title: "Branches", keys: ["repo.branch_policy", "repo.base_branch"] },
+  { id: "commits", title: "Commits", keys: ["repo.commits"] },
   { id: "qa", title: "Testing (QA)", keys: ["qa.mode", "qa.base_url"] },
   { id: "changelog", title: "Changelog", keys: ["changelog.mode", "changelog.path"] },
   { id: "sonar", title: "Sonar", keys: ["sonar.project_key"] },

@@ -5,7 +5,8 @@ description: Use when a Hashsmith ticket adds or changes UI (a page, screen, com
 
 # Design UI to a high bar
 
-Build UI that looks decided, not generated, and prove it with screenshots. The `work` skill calls
+Build UI that looks decided, not generated, and prove it with screenshots (from the code alone when
+`qa.mode` is `code`: §3). The `work` skill calls
 this for every ticket that touches UI; the developer can also call it directly. At a workspace root (session start says so), also follow `reference/workspace.md`: its "Everywhere" section and this skill's own.
 
 ## 1. Find the design sources, in precedence order
@@ -45,7 +46,7 @@ touch, even when the taste kit would; note such issues as a follow-up instead.
   open.
 - **The project has no design system** (a new app or page): follow the taste kit's run in its
   `SKILL.md` ("Page or app screen", then "The run" or `references/app-screens.md`). Its scripts need
-  Node 22 and an installed Chrome; run them from the repo root as `node <plugin root>/vendor/taste-skill/scripts/<script> …`.
+  Node 22 and an installed Chrome (with `qa.mode` `code`, run none that opens one: §3); run them from the repo root as `node <plugin root>/vendor/taste-skill/scripts/<script> …`.
   Its working files go to `.taste-skill/` in the repo; when you finish, move that folder to
   `~/.hashsmith/projects/<project_key>/design/<TICKET>/` (plain `mv`) so nothing lands in the
   developer's diff. State the direction in one line in your report; `work` puts it in the handoff.
@@ -54,6 +55,11 @@ Before building, state the screen's one question (what the user comes to answer 
 the first viewport must show. Use real-looking data that adds up; never lorem or vanity numbers.
 
 ## 3. Build, then look
+
+**Read `qa.mode` in `hashsmith.json` first.** When it is `code`, the project has said no browser: do
+step 1 only, with no dev server, no Playwright, no screenshots and no `inspect.mjs`. Critique from the
+code (§4) and report the visual check as "skipped (qa.mode code)", never as a pass. Only the
+developer's own request to see the screen changes that, for this task.
 
 1. Make the change, following the project's component, state and access rules (its `ui-conventions`
    style skill if it has one: dialogs, toasts, dates, readonly props, permission checks).
@@ -84,18 +90,21 @@ Read your screenshots (the Read tool shows images) and critique them with the ta
 two or three neighbouring screens you read in step 1: same cards, headers, spacing, colours, icon
 style, type scale.
 
-Write the critique in a few lines: the top three problems, each with the screenshot it shows in.
-Fix them, screenshot again (round 2), look again. **Three rounds at most.** Stop earlier when a
+With `qa.mode` `code` there are no screenshots: run the same passes on the markup, styles and states
+you wrote, against the neighbouring screens' code, and leave out what only a rendered page can show.
+
+Write the critique in a few lines: the top three problems, each with the screenshot (or `path:line`) it
+shows in. Fix them, screenshot again (round 2; from the code, read again), look again. **Three rounds at most.** Stop earlier when a
 round finds nothing that matters.
 
 ## 5. Report
 
 Return to the caller (or the developer):
 - `Design sources:` the line from step 1;
-- the final screenshots' paths, desktop and mobile;
+- the final screenshots' paths, desktop and mobile (none with `qa.mode` `code`);
 - what was fixed in each round, one line each;
 - remaining gaps you saw but did not fix, and why (out of scope, needs a product decision);
-- the visual check's status: pass, or blocked with the reason.
+- the visual check's status: pass, blocked with the reason, or "skipped (qa.mode code)".
 
 `work` puts the screenshot paths and the remaining gaps in the handoff, so the reviewer sees the
 UI before reading the diff.

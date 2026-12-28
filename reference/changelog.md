@@ -13,7 +13,7 @@ the repo's tooling):
 | --- | --- | --- |
 | `write` | a hand-kept `CHANGELOG.md` / `CHANGES.md` / `HISTORY.md` at the root, or the developer said yes | adds lines under `## Unreleased` in `changelog.path` |
 | `commits` | a tool builds the changelog (release-please, semantic-release, conventional-changelog, git-cliff, changesets, …), even next to a file | writes nothing in the changelog; the commit message is the entry. With changesets, which builds it from `.changeset/*.md` files the developer writes, the handoff gives the plain-English line for their changeset (the bump level is theirs to choose) |
-| `off` | the developer said no | nothing, and never asks again |
+| `off` | the developer said no | nothing, and never asks again. A project rule that asks for an entry still holds: the handoff's `Changelog:` line then names what was written |
 
 `changelog` prints `ask: true` when nothing is stored and nothing is found. Ask once, recommending
 yes: "Keep a plain-English changelog for your users? Hashsmith adds a line for each change they

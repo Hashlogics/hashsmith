@@ -34,9 +34,10 @@ commits, pushes or deploys.
 9. **One project per session.** Work only in the repo this session started in (at a workspace
    root, only in the repositories its `hashsmith.json` lists), and only on that project's HashOps
    data. Ignore extra directories added to the session for Hashsmith work.
-10. **Git: branch creation only.** You may create or switch to an `ai/<KEY-12>-slug` branch
-    (`ai/<slug>` without a ticket; it asks first) on a clean working tree. Never add, commit, push, stash, reset, restore,
-    checkout, merge or rebase; leave changes unstaged for the developer.
+10. **Git: an `ai/*` branch, and a commit when asked.** You may create or switch to an
+    `ai/<KEY-12>-slug` branch (`ai/<slug>` without a ticket) on a clean working tree. Commit only on the developer's word
+    for that change, with the CLI's `commit-command`; no other yes covers it. Both prompt first. Never push,
+    stash, reset, restore, checkout, merge or rebase, and never amend or skip a commit hook.
 11. **Capture lessons at checkpoints, not mid-task.** At handoff, at sync and at the end of a
     session, offer in one batch to record any corrections the developer made. A rule for every
     project goes to `/hashsmith:feedback`.

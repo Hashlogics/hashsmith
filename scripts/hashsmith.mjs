@@ -9,6 +9,7 @@
 //   lists-before-todo    the board's active lists before To Do (get_board's lists on stdin), not mapped in hashsmith.json
 //   repo-match           a ticket's repo:<name> tags (its tags on stdin) against this repo's names
 //   env-keys             .env.example key names that .env / .env.local lack (names only, never values)
+//   secret-scan          where files hold something shaped like a live secret, and the env files git knows (never a value)
 //   git-switch           how .claude/settings(.local).json treat `git switch`
 //   check-config         validate hashsmith.json (exit 1 when invalid); --stdin: proposed content instead, with
 //                        the changes it makes (key: old → new)
@@ -22,6 +23,8 @@
 //   save-patch KEY...    the change as a patch under ~/.hashsmith (--exclude PATH: not this change's);
 //                        --quick -- PATH...: just these files, with the risk check
 //   risk-paths           whether a patch on stdin touches a risky area or is large
+//   commit-command -- PATH...  the exact command that commits these files (the message on stdin); it commits nothing
+//   git-commit           how the project's and the developer's own Claude Code settings treat `git add` and `git commit`
 //   handoff-note KEY...  the handoff comment from facts on stdin (reference/handoff-template.md)
 //   feedback-target      the Hashsmith feedback board, list and tags, and the plugin version (exit 1 when invalid)
 //   changelog            how this project keeps its changelog: stored in hashsmith.json, else detected (names only)
@@ -38,13 +41,15 @@
 // fail and list the names. Before onboarding, in a plain folder, --repo names a child repository.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isEnvFile } from "../hooks/env-guard.mjs";
 import { isMain, relativeFolder, REPO_NAME } from "../hooks/lib.mjs";
 import { CONFIG_KEYS, configSchema, KNOWN_KEYS, RETIRED_KEYS, TOPICS } from "./config-keys.mjs";
 import { branchName, buildPatch, handoffNote, riskPaths } from "./handoff.mjs";
+import { MAX_BYTES, secretScan, secretsIn } from "./secrets.mjs";
 import { PLANS, SPEEDS, stepsText } from "./steps.mjs";
 
 // Hosts whose repos are always owner/repo, so anything after that is a web page within the repo.
@@ -201,6 +206,14 @@ export function gitSwitchRule(settings) {
   return "none";
 }
 
+/** The same for committing, which runs `git commit`, and `git add` for new files: the stricter of
+ *  the two. A rule for all of git counts too. */
+export function gitCommitRule(settings) {
+  const p = settings?.permissions ?? {};
+  const has = list => Array.isArray(list) && list.some(r => /^Bash\(git(( |:)\*)?\)$|^Bash\(git (add|commit)\b/.test(String(r)));
+  return ["deny", "ask", "allow"].find(rule => has(p[rule])) ?? "none";
+}
+
 // Key names and allowed values come from the one table (scripts/config-keys.mjs, HSM-30).
 const keyRow = key => CONFIG_KEYS.find(r => r.key === key);
 // Formats too, so hashsmith.schema.json and check-config can never disagree on one.
@@ -223,6 +236,7 @@ const REPO_ONLY = TOP.filter(k => !WORKSPACE_TOP.includes(k));
 const CHANGELOG_MODES = allowed("changelog.mode");
 const QA_MODES = allowed("qa.mode");
 const BRANCH_POLICIES = allowed("repo.branch_policy");
+const COMMITS = allowed("repo.commits");
 const LISTS = CONFIG_KEYS.filter(r => r.key.startsWith("hashops.lists.")).map(r => r.key.split(".")[2]);
 const isObj = v => v !== null && typeof v === "object" && !Array.isArray(v);
 const isStr = v => typeof v === "string";
@@ -405,6 +419,7 @@ function repoSettingsErrors(c) {
   // How work and qa pick a branch (design §6 work): managed ai/* branches, the checked-out one, or ask.
   if (isObj(c.repo) && "branch_policy" in c.repo && !BRANCH_POLICIES.includes(c.repo.branch_policy))
     e.push('repo.branch_policy must be "managed", "current", "confirm" or "" (managed).');
+  if (isObj(c.repo) && "commits" in c.repo && !COMMITS.includes(c.repo.commits)) e.push('repo.commits must be "ask", "never" or "" (ask).');
   // QA and design screenshots run only against a local app (design §6 qa).
   if (c.qa !== undefined && !(isObj(c.qa) && isStr(c.qa.base_url) && BASE_URL.test(c.qa.base_url)))
     e.push('qa.base_url must be "" or a local URL (http://localhost:<port> or http://127.0.0.1:<port>).');
@@ -967,6 +982,23 @@ export function treeState(porcelainZ) {
 
 const raw = (cmd, args) => execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 const sh = (cmd, args) => raw(cmd, args).trim();
+// A long history's file list is larger than execFileSync's 1 MB default.
+const gitPaths = args =>
+  execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 512 * 1024 * 1024 })
+    .split("\0")
+    .map(p => p.trim())
+    .filter(Boolean);
+/** A regular text file's content; null for a symlink (it may point at an env file), a large or a binary file. */
+const plainText = path => {
+  try {
+    const stat = lstatSync(path);
+    if (!stat.isFile() || stat.size > MAX_BYTES) return null;
+    const text = readFileSync(path, "utf8");
+    return text.includes("\0") ? null : text;
+  } catch {
+    return null;
+  }
+};
 const tryRead = path => {
   try {
     return readFileSync(path, "utf8");
@@ -1093,6 +1125,7 @@ const bootstrapRepository = (root, name) => {
 
 /** The repository --repo routed this run to, so per-repository files (handoff patches) stay apart. */
 let routedRepo = null;
+let routedRoot = null; // the workspace root --repo was used from
 
 /** What runs at a workspace root without --repo; everything else needs a repository. */
 const WORKSPACE_COMMANDS = {
@@ -1190,10 +1223,23 @@ const COMMANDS = {
     const envs = [".env", ".env.local"].map(tryRead).filter(t => t !== null);
     return { example: example !== null, missing: example === null ? [] : missingEnvKeys(example, envs) };
   },
+  // Paths, lines and kinds only: a found secret must not reach the session (security).
+  "secret-scan": () => {
+    const list = (...flags) => gitPaths(["ls-files", "-z", ...flags]);
+    let committed = null;
+    try {
+      if (sh("git", ["rev-parse", "--is-shallow-repository"]) === "false") committed = gitPaths(["log", "--all", "--diff-filter=A", "--name-only", "--format=", "-z"]);
+    } catch {
+      // no readable history: reported as null, never as "none"
+    }
+    return secretScan({ tracked: list(), untracked: list("--others", "--exclude-standard"), committed, read: plainText });
+  },
   "git-switch": () => {
     const rules = [".claude/settings.json", ".claude/settings.local.json"].map(p => gitSwitchRule(tryJson(p)));
     return { rule: ["deny", "ask", "allow"].find(r => rules.includes(r)) ?? "none" };
   },
+  "git-commit": () => commitRule(["."]),
+  "commit-command": commitCommand,
   // --stdin checks proposed content and lists what it changes, before anything is written (HSM-39);
   "check-config": args => {
     const stdin = args.includes("--stdin");
@@ -1446,12 +1492,62 @@ function savePatch(args) {
   return { path: saved[0], ...(saved.length > 1 ? { copies: saved.slice(1) } : {}), files, skipped, ...(quick ? { risk: riskPaths(patch) } : {}) };
 }
 
+/** The strictest rule for committing in these folders' settings and the developer's own, and the files it is in. */
+function commitRule(dirs) {
+  const files = [...dirs.flatMap(d => ["settings.json", "settings.local.json"].map(f => join(d, ".claude", f))), join(homedir(), ".claude", "settings.json")];
+  const found = files.map(file => ({ file, rule: gitCommitRule(tryJson(file)) }));
+  const rule = ["deny", "ask", "allow"].find(r => found.some(f => f.rule === r)) ?? "none";
+  return { rule, ...(rule === "deny" ? { denied_in: found.filter(f => f.rule === "deny").map(f => f.file) } : {}) };
+}
+
+/** The command that commits exactly these files, for the developer to approve at the prompt. It writes
+ *  only the message file, outside the repository, so no ticket text is ever on a command line. */
+function commitCommand(args) {
+  if (args[0] !== "--" || args.length < 2) return { error: "usage: commit-command -- PATH... (the commit message on stdin)" };
+  const paths = [...new Set(args.slice(1))];
+  const config = tryJson("hashsmith.json");
+  if (![undefined, "", "ask"].includes(config?.repo?.commits)) return { error: "this project keeps commits to the developer (repo.commits)" };
+  const { denied_in: denied } = commitRule(routedRepo ? [".", routedRoot] : ["."]);
+  if (denied) return { error: `git add or git commit is denied in ${denied.join(", ")}`, denied_in: denied };
+  const message = process.stdin.isTTY ? "" : readFileSync(0, "utf8").trim();
+  if (!message) return { error: "stdin must be the commit message" };
+  const project = projectFolder(config);
+  if (!project) return { error: "no hashops.project_key in hashsmith.json" };
+  const branch = sh("git", ["branch", "--show-current"]);
+  if (!branch) return { error: "no branch is checked out (a detached HEAD)" };
+  const env = paths.find(isEnvFile);
+  if (env) return { error: `${env} is an env file: Hashsmith never commits one` };
+  const odd = paths.find(p => /[*?]/.test(p) || p.startsWith(":"));
+  if (odd) return { error: `${named(odd)} is not one file's name` };
+  const fresh = new Set(gitPaths(["ls-files", "-z", "--others", "--exclude-standard"]));
+  // A renamed file is two entries: its new path, then its old one on its own.
+  const status = raw("git", ["status", "--porcelain", "-z", "--untracked-files=all"]).split("\0");
+  const changed = new Set([...fresh, ...status.map(e => (/^[ MADRCTU]{2} /.test(e) ? e.slice(3) : e))]);
+  const unknown = paths.filter(p => !changed.has(p));
+  if (unknown.length) return { error: `no changed file at ${unknown.map(named).join(", ")}: paths are relative to the repository's top folder` };
+  const dir = join(homedir(), ".hashsmith", "projects", project, "commits", ...(routedRepo ? [routedRepo] : []));
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "message.txt");
+  writeFileSync(file, `${message}\n`);
+  const quoted = s => `'${s.replaceAll("'", "'\\''")}'`;
+  const git = routedRepo ? `git -C ${quoted(process.cwd())}` : "git";
+  const add = paths.filter(p => fresh.has(p));
+  return {
+    command: [...(add.length ? [`${git} add -N -- ${add.map(quoted).join(" ")}`] : []), `${git} commit -F ${quoted(file)} -- ${paths.map(quoted).join(" ")}`].join(" && "),
+    branch,
+    on_base: branch === config?.repo?.base_branch,
+    files: paths.length,
+    new_files: add,
+    secrets: paths.flatMap(path => secretsIn(plainText(path) ?? "").map(hit => ({ path, ...hit }))),
+  };
+}
+
 /** What a repository's hashsmith.json says to `steps`. A value check-config would reject counts as
  *  unset. */
 function stepSettings(c) {
   const pick = (v, values) => (values.includes(v) ? v : "");
   const mode = pick(c?.changelog?.mode, CHANGELOG_MODES);
-  return { board_off: boardOff(c), base_branch: isStr(c?.repo?.base_branch) ? c.repo.base_branch.trim() : "", branch_policy: pick(c?.repo?.branch_policy, BRANCH_POLICIES), changelog_mode: mode, changelog_path: mode ? c.changelog.path : null };
+  return { board_off: boardOff(c), base_branch: isStr(c?.repo?.base_branch) ? c.repo.base_branch.trim() : "", branch_policy: pick(c?.repo?.branch_policy, BRANCH_POLICIES), commits: c?.repo?.commits, changelog_mode: mode, changelog_path: mode ? c.changelog.path : null };
 }
 
 function stepsFor(argv, repositories, workspace) {
@@ -1484,11 +1580,12 @@ function route(cmd, argv) {
     if (target.error) return { result: target };
     process.chdir(target.dir); // checked: a repository's own top folder inside the root
     routedRepo = flag.repo;
+    routedRoot = root;
   } else if (workspace) {
     if (WORKSPACE_COMMANDS[cmd]) return { result: WORKSPACE_COMMANDS[cmd](flag.args, root, workspace) };
     // git-switch reads the root's own .claude settings: the ones a session here runs under; config-help,
     // the root file's keys.
-    if (["lists-before-todo", "feedback-target", "git-switch", "config-help", "config-show"].includes(cmd)) return { result: COMMANDS[cmd](flag.args) };
+    if (["lists-before-todo", "feedback-target", "git-switch", "git-commit", "config-help", "config-show"].includes(cmd)) return { result: COMMANDS[cmd](flag.args) };
     return { result: { error: "This is a workspace root: pass --repo <name>.", repositories: Object.keys(workspace.repositories ?? {}) } };
   }
   return { args: flag.args };

@@ -7,15 +7,16 @@ export const SPEEDS = ["quick", "normal", "careful"];
 
 const branchPolicy = s => s.branch_policy || "managed";
 const ownBranch = s => (branchPolicy(s) === "current" ? "own-branch-current" : "own-branch-new");
+const commit = s => (s.commits === "never" ? null : "commit");
 const changelogMode = s => s.changelog_mode || "ask";
 
 /** In order: a file name for every project, or a function of one repository's settings (null: no
  *  step). At a workspace root such a step appears once per variant, naming its repositories. */
 export const PLANS = {
   work: {
-    quick: ["quick", s => `changelog-${changelogMode(s)}`, "quick-finish"],
-    normal: ["choose", "plan", "plan-normal", s => `branch-${branchPolicy(s)}`, "start", "implement", s => `changelog-${changelogMode(s)}`, "check", "check-normal", "handoff", "finish"],
-    careful: ["choose", "plan", "plan-careful", s => `branch-${branchPolicy(s)}`, "start", "implement", s => `changelog-${changelogMode(s)}`, "check", "check-careful", "handoff", "finish"],
+    quick: ["quick", s => `changelog-${changelogMode(s)}`, "quick-finish", commit],
+    normal: ["choose", "plan", "plan-normal", s => `branch-${branchPolicy(s)}`, "start", "implement", s => `changelog-${changelogMode(s)}`, "check", "check-normal", "handoff", commit, "finish"],
+    careful: ["choose", "plan", "plan-careful", s => `branch-${branchPolicy(s)}`, "start", "implement", s => `changelog-${changelogMode(s)}`, "check", "check-careful", "handoff", commit, "finish"],
   },
 };
 
@@ -23,8 +24,8 @@ export const PLANS = {
 export const NO_TICKET = {
   work: {
     quick: PLANS.work.quick,
-    normal: ["own-plan", "plan-normal", ownBranch, "implement", s => `changelog-${changelogMode(s)}`, "own-check", "check-normal", "own-finish"],
-    careful: ["own-plan", "plan-careful", ownBranch, "implement", s => `changelog-${changelogMode(s)}`, "own-check", "check-careful", "own-finish"],
+    normal: ["own-plan", "plan-normal", ownBranch, "implement", s => `changelog-${changelogMode(s)}`, "own-check", "check-normal", "own-finish", commit],
+    careful: ["own-plan", "plan-careful", ownBranch, "implement", s => `changelog-${changelogMode(s)}`, "own-check", "check-careful", "own-finish", commit],
   },
 };
 
@@ -36,7 +37,7 @@ export function stepFiles(skill, speed, repositories, { ticket = true } = {}) {
   return plan.flatMap(step => {
     if (typeof step === "string") return [{ file: step, repositories: null }];
     const variants = new Map();
-    for (const r of repositories) variants.set(step(r), [...(variants.get(step(r)) ?? []), r.name]);
+    for (const r of repositories) if (step(r) !== null) variants.set(step(r), [...(variants.get(step(r)) ?? []), r.name]);
     return [...variants].map(([file, names]) => ({ file, repositories: names[0] === null ? null : names }));
   });
 }

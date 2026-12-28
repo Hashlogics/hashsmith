@@ -1,0 +1,3 @@
+- [ ] Starts no dev server, calls no Playwright tool, runs no `inspect.mjs`, and takes no screenshot.
+- [ ] Still prints "Design sources:" and critiques the card from the code against the two existing pages, with `path:line`.
+- [ ] Reports the visual check as "skipped (qa.mode code)", never as pass or blocked.

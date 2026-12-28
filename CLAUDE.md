@@ -25,7 +25,7 @@ Node 22 or newer. No npm install is needed; the plugin has no dependencies.
 
 - A plain `claude` session here does **not** load Hashsmith's hooks unless the plugin is
   installed and enabled. `.claude/settings.json` therefore denies git writes on its own (`git
-  switch` asks).
+  switch`, `git add` and `git commit` ask).
 - `.mcp.json` is the plugin's MCP config, and Claude Code also offers it as this folder's project
   servers. `hashops` there is the **live Hashlogics HashOps**: any write through it is real. Use a
   scratch project you own for evals, never a client's.
@@ -55,8 +55,8 @@ Node 22 or newer. No npm install is needed; the plugin has no dependencies.
 - `skills/<name>/SKILL.md`: shipped skills. `skills/__tests__/skills.test.mjs` checks frontmatter,
   the 250-line budget, that every `reference/…`, `references/…` and agent they name exists, that
   every git command they name passes git-guard, and that no literal id slips in.
-- `agents/`: helper agents with restricted tools (`code-investigator` and `health-auditor` are
-  read-only with no Bash; `diff-reviewer`).
+- `agents/`: helper agents with restricted tools (`code-investigator`, `health-auditor` and
+  `security-auditor` are read-only with no Bash; `diff-reviewer`).
 - `vendor/taste-skill/`: the upstream taste skill (MIT), vendored whole and pinned in its
   `SOURCE.md`, used by the `design` skill. Outside `skills/` so it is not registered as a skill.
 - `evals/`: manual golden scenarios (`evals/README.md`); run the ones a change touches before a
@@ -91,8 +91,8 @@ Node 22 or newer. No npm install is needed; the plugin has no dependencies.
 - **Releases:** bump `plugin.json` `version` and add a `CHANGELOG.md` section (`## x.y.z — date`,
   two or three lines for developers); session-start shows teammates the sections newer than the
   version they last saw. Keep the README's status line and command table in step.
-- **Git:** the maintainer commits and pushes. Claude never runs git writes here; leave changes
-  unstaged and list what changed and why.
+- **Git:** leave changes unstaged and list what changed and why. Commit only when the maintainer says
+  so, naming each file; the maintainer pushes.
 
 ## Open work
 
@@ -168,4 +168,7 @@ Keep this list current: add what you defer, remove what you finish.
   - each skill needs an owner (`CONTRIBUTING.md`);
   - run live: `config-show`, `config-wish`, `work-no-board`, `intake-no-board` (a scratch repository with
     `board.mode` off needs no HashOps project).
+- [ ] **Security audit (0.15.0):** run `security-basic` live. The checks in
+  `reference/security-checks.md` age: reread them against OWASP's lists once a year.
+- [ ] **Commits (0.15.0):** run `work-commit` live, in auto mode too: the prompt must appear there.
 - [ ] **Not built yet:** the `release` step, automated evals (design §13 phase 2, §15).

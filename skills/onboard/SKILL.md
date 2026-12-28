@@ -139,6 +139,7 @@ Blocked means it could not run; it is never a pass (conduct 7).
 | Project CLAUDE.md | `test -f CLAUDE.md` |
 | Verification chain | a ship-check skill in `.claude/skills/`, or a `test` script in `package.json` |
 | Branch creation allowed | CLI `git-switch`: `ask` passes; `deny` fails: "move `Bash(git switch *)` from deny to ask in `.claude/settings.json`; keep `git checkout *` denied" |
+| Commits after your yes | not with `repo.commits` `never`. CLI `git-commit`: `ask` or `none` passes; `deny` fails: "move the `Bash(git add …)` and `Bash(git commit …)` rules from deny to ask in <each file in `denied_in`>, or set commits to never". Never edit the developer's own `~/.claude/settings.json`: name it |
 | Local stack | only if `supabase/config.toml` exists: `npx supabase status` exits 0; otherwise blocked with "run `npx supabase start`" |
 | Env keys | CLI `env-keys`: list missing names as "check these" (never read env files yourself) |
 | Test users per role | with `qa.mode` `code`: "not needed (qa.mode code)". Otherwise the project's seeding script (for example `npm run dev:local-users`) is named; blocked until it has been run on the current local database |
@@ -160,8 +161,7 @@ project, it does not restructure it.
 3. Show each file's `changes` (`key: old → new`), on a first onboarding the complete JSON too,
    then the **Assumed** list. No changes: say "No changes" and write nothing. Ask for one yes.
 4. After the yes, write `hashsmith.json` at the repo root, then run `check-config` and report ok.
-5. Say that `hashsmith.json` is unstaged and the developer commits it with their normal PR
-   (Hashsmith never commits).
+5. Say that `hashsmith.json` is unstaged and the developer commits it with their normal PR.
 
 ## 7. Finish
 

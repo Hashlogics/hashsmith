@@ -170,6 +170,62 @@ describe("env key names", () => {
   });
 });
 
+describe("gitCommitRule", () => {
+  it("takes the stricter of git add and git commit, and a rule for all of git", () => {
+    const rule = permissions => cli.gitCommitRule({ permissions });
+    assert.equal(rule({ ask: ["Bash(git commit *)"], deny: ["Bash(git add *)"] }), "deny");
+    assert.equal(rule({ deny: ["Bash(git:*)"] }), "deny");
+    assert.equal(rule({ ask: ["Bash(git add *)", "Bash(git commit *)"], deny: ["Bash(git push *)"] }), "ask");
+    assert.equal(rule({ deny: ["Bash(git push *)"] }), "none");
+    assert.equal(cli.gitCommitRule(null), "none");
+  });
+});
+
+describe("commit-command", () => {
+  const config = commits => JSON.stringify({ version: 1, hashops: { project_key: "ACME" }, repo: { base_branch: "main", ...(commits === undefined ? {} : { commits }) } });
+  const setUp = commits => {
+    const dir = fixtureRepo();
+    const home = mkdtempSync(join(tmpdir(), "hashsmith-home-"));
+    writeFileSync(join(dir, "hashsmith.json"), config(commits));
+    mkdirSync(join(dir, "app/[id]"), { recursive: true });
+    writeFileSync(join(dir, "app/[id]/it's.ts"), "export {};\n");
+    writeFileSync(join(dir, "key.ts"), `const t = "${"ghp"}_a8Kd93LmQz71XcVb20PwRt64YnHs58JfGe19";\n`);
+    const run = (paths, input = "fix: the total (ACME-12)\n\nWhy it changed.") => {
+      const r = spawnSync(process.execPath, [CLI, "commit-command", "--", ...paths], { cwd: dir, input, encoding: "utf8", env: { ...process.env, HOME: home } });
+      return JSON.parse(r.stdout);
+    };
+    return { dir, home, run };
+  };
+  it("prints a command that names each file, quoted, with the message in a file outside the repository", () => {
+    const { home, run } = setUp();
+    const out = run(["app/[id]/it's.ts", "key.ts"]);
+    const message = join(home, ".hashsmith/projects/ACME/commits/message.txt");
+    const files = `'app/[id]/it'\\''s.ts' 'key.ts'`;
+    assert.equal(out.command, `git add -N -- ${files} && git commit -F '${message}' -- ${files}`);
+    assert.equal(readFileSync(message, "utf8"), "fix: the total (ACME-12)\n\nWhy it changed.\n");
+    assert.deepEqual([out.branch, out.on_base, out.files], ["main", true, 2]);
+    assert.deepEqual(out.secrets, [{ path: "key.ts", line: 1, kind: "GitHub token" }]);
+    assert.ok(!JSON.stringify(out).includes("a8Kd93"), "never the value");
+  });
+  it("refuses what must not be committed, and a project or a setting that says no", () => {
+    const { dir, home, run } = setUp();
+    writeFileSync(join(dir, ".env.local"), "A=1\n");
+    assert.match(run([".env.local"]).error, /env file/);
+    assert.match(run(["nothing.ts"]).error, /no changed file at "nothing\.ts"/);
+    assert.match(run(["*.ts"]).error, /not one file/);
+    assert.match(run(["key.ts"], "  \n").error, /commit message/);
+    mkdirSync(join(home, ".claude"));
+    writeFileSync(join(home, ".claude/settings.json"), JSON.stringify({ permissions: { deny: ["Bash(git commit:*)"] } }));
+    assert.deepEqual(run(["key.ts"]).denied_in, [join(home, ".claude/settings.json")]);
+    assert.match(setUp("never").run(["key.ts"]).error, /keeps commits to the developer/);
+  });
+  it("check-config takes ask, never, \"\" or nothing", () => {
+    const errors = commits => checkConfig(JSON.parse(config(commits))).filter(e => e.startsWith("repo.commits"));
+    for (const ok of [undefined, "", "ask", "never"]) assert.deepEqual(errors(ok), []);
+    assert.deepEqual(errors("auto"), ['repo.commits must be "ask", "never" or "" (ask).']);
+  });
+});
+
 describe("gitSwitchRule", () => {
   it("deny wins, then ask", () => {
     assert.equal(gitSwitchRule({ permissions: { deny: ["Bash(git switch *)"] } }), "deny");

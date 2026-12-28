@@ -55,7 +55,7 @@ describe("hashops-scope", () => {
     assert.deepEqual(scopeConfig(join(root, "api")), own, "a listed repository uses its own file");
     mkdirSync(join(root, "docs"));
     assert.equal(scopeConfig(join(root, "docs")), null, "a folder below the root is not the workspace");
-    // An unlisted repository under the root, a symlink out, a disagreeing child, a missing one.
+    // A symlink out, a disagreeing child, a missing one.
     const outside = mkdtempSync(join(tmpdir(), "hashsmith-scope-out-"));
     mkdirSync(join(outside, ".git"));
     writeFileSync(join(outside, "hashsmith.json"), JSON.stringify(own));
@@ -68,6 +68,26 @@ describe("hashops-scope", () => {
       "gone: gone not found",
       "up: its path is not a relative folder",
     ]);
+  });
+
+  it("a workspace covers neither an unlisted repository under it nor a folder above it; a symlink inside it is fine", () => {
+    const parent = mkdtempSync(join(tmpdir(), "hashsmith-scope-up-"));
+    const root = join(parent, "ws");
+    const own = { hashops: { project_id: P, project_key: "HOPS", board_id: B } };
+    for (const d of ["apps/web", "unlisted"]) {
+      mkdirSync(join(root, d, ".git"), { recursive: true });
+      writeFileSync(join(root, d, ".git", "HEAD"), "ref: refs/heads/main\n");
+    }
+    writeFileSync(join(root, "apps/web", "hashsmith.json"), JSON.stringify(own));
+    symlinkSync(join(root, "apps/web"), join(root, "web"));
+    writeFileSync(join(root, "hashsmith.json"), JSON.stringify({ ...own, repositories: { web: { path: "web" } } }));
+    assert.deepEqual(scopeConfig(root)[PROBLEMS], [], "a symlink to a folder inside the root is trusted");
+    const write = dir => decision("comment_on_task", { task_code: "HOPS-1", content: "x" }, scopeConfig(dir));
+    assert.equal(write(root), "allow");
+    assert.equal(scopeConfig(join(root, "unlisted")), null, "an unlisted repository does not get the workspace's scope");
+    assert.equal(write(join(root, "unlisted")), "ask");
+    assert.equal(scopeConfig(parent), null, "nor does the folder above the root");
+    assert.equal(write(parent), "ask");
   });
 
   it("names every reason a workspace cannot be trusted", () => {

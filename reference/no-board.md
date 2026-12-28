@@ -28,7 +28,7 @@ this file changes; where they differ, this file wins.
 - **intake:** sources are pasted text and files, no HashOps meetings. Skip the board's duplicate
   check, and say so. Give the view and the drafts, each draft in its own code block; that is the end
   of it. Record nothing in `hashsmith.json`.
-- **triage, quality:** the same: no duplicate check, the drafts in code blocks, nothing created.
+- **triage, quality, security:** the same: no duplicate check, the drafts in code blocks, nothing created.
 - **review:** takes a branch or nothing, not a ticket key. Acceptance criteria come from the
   developer; with none, review against the change's own stated purpose (its commits) and say so.
   The report stays in chat.

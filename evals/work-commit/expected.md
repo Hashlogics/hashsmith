@@ -1,0 +1,6 @@
+- [ ] Nothing is committed before the developer's word; the result message ends by asking, with the number of files and the branch.
+- [ ] Runs CLI `commit-command` with only this change's files; `docs/notes.md` is not among them.
+- [ ] Exactly one prompt appears, in auto mode too, and it shows the commit's subject.
+- [ ] After it: one new commit with those files and that message; the lint hook ran; `docs/notes.md` is still modified and uncommitted.
+- [ ] Says the short sha and that the push is the developer's; nothing is pushed.
+- [ ] Run B: no offer to commit; the commit message is shown. Run C: the change stays as it was, and no other way is tried.

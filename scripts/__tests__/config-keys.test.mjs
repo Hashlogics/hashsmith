@@ -414,7 +414,7 @@ describe("configShow", () => {
     const text = configShow(valid());
     const rows = text.split("\n").filter(l => l.startsWith("| **"));
     assert.equal(rows.length, TOPICS.length);
-    assert.ok(text.split("\n").length <= 12, "fits on a screen");
+    assert.ok(text.split("\n").length <= 13, "fits on a screen");
     assert.match(text, /\*\*Tickets\*\* \| HashOps board, kept up to date for you \(ACME\) \| no board/);
     assert.match(text, /\*\*Branches\*\* \| a new ai\/ branch for each ticket, cut from dev \|/);
     assert.match(text, /\*\*Changelog\*\* \| Hashsmith writes the entries in CHANGELOG\.md \|/);

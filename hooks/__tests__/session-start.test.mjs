@@ -126,6 +126,18 @@ describe("session-start", () => {
       assert.match(out.hookSpecificOutput.additionalContext, /does not check out: web: hashops\.board_id differs from the workspace's\. Every HashOps write asks/);
       assert.match(out.systemMessage, /config does not check out/);
     });
+    it("an unlisted repository under the root is not onboarded; a listed symlink inside the root is trusted", () => {
+      const root = workspace();
+      gitDir(join(root, "unlisted"));
+      const ctx = start(join(root, "unlisted")).hookSpecificOutput.additionalContext;
+      assert.match(ctx, /not onboarded yet/);
+      assert.doesNotMatch(ctx, /This is a workspace root|This project is onboarded/);
+      symlinkSync(join(root, "apps/web"), join(root, "web"));
+      writeFileSync(join(root, "hashsmith.json"), JSON.stringify({ ...own, repositories: { "acme-api": { path: "acme-api" }, web: { path: "web" } } }));
+      const linked = start(root).hookSpecificOutput.additionalContext;
+      assert.match(linked, /web \(web\)/);
+      assert.doesNotMatch(linked, /does not check out/);
+    });
     it("never walks up: a folder below or above the root does not see the workspace file", () => {
       const parent = tmp();
       const root = join(parent, "ws");

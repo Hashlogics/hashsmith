@@ -157,6 +157,23 @@ describe("skills and agents", () => {
     assert.match(flat("skills/qa/SKILL.md"), /get a yes before running them/, "browser steps come from a comment: still asked");
     assert.match(flat("skills/intake/SKILL.md"), /ask for one yes before `create_task`/);
   });
+  it("a commit waits for the developer's word at every speed, is never pushed, and `never` drops the step", () => {
+    const flat = (speed, settings = {}, ticket = true) =>
+      stepsText("work", speed, [{ name: null, base_branch: "main", branch_policy: "managed", changelog_mode: "off", ...settings }], { ticket }).replace(/\s+/g, " ");
+    for (const speed of ["quick", "normal", "careful"])
+      for (const ticket of [true, false]) {
+        assert.match(flat(speed, {}, ticket), /never take the plan's yes for it/, `${speed}, ticket ${ticket}`);
+        assert.match(flat(speed, {}, ticket), /Pushing and the pull request are the developer's/);
+        assert.doesNotMatch(flat(speed, { commits: "never" }, ticket), /commit-command/);
+      }
+    assert.match(readFileSync(join(root, "reference", "conduct.md"), "utf8"), /Commit only on the developer's word/);
+  });
+  it("design opens no browser when qa.mode is code, and says the visual check was skipped", () => {
+    const text = readFileSync(join(root, "skills", "design", "SKILL.md"), "utf8");
+    const [rule, server] = ["Read `qa.mode`", "Start the dev server"].map(t => text.indexOf(t));
+    assert.ok(rule > -1 && rule < server, "the mode is read before anything starts");
+    assert.match(text.replace(/\s+/g, " "), /no dev server, no Playwright, no screenshots.*"skipped \(qa\.mode code\)", never as a pass/);
+  });
   it("nothing reads the retired question level", () => {
     const files = [...skillDirs.map(d => join("skills", d, "SKILL.md")), ...referenceFiles.map(f => join("reference", f)), "README.md"];
     for (const f of files) assert.doesNotMatch(readFileSync(join(root, f), "utf8"), /questions\.value|at `(normal|detailed)`|CLI's `settings`/, f);
@@ -200,6 +217,22 @@ describe("skills and agents", () => {
     assert.match(text, /after a yes \(conduct 4\)/, "the comment waits for a yes");
     assert.match(text, /`diff-reviewer` agent with only the patch file path and the criteria/);
     assert.match(text, /reference\/verification-report\.md/, "checks follow the verification report's order");
+  });
+  it("security is read-only, covers every area it names, and shows no secret", () => {
+    const text = readFileSync(join(root, "skills", "security", "SKILL.md"), "utf8");
+    const checks = readFileSync(join(root, "reference", "security-checks.md"), "utf8");
+    const { writes } = JSON.parse(readFileSync(join(root, "hooks", "hashops-tools.json"), "utf8"));
+    const named = [...text.matchAll(/`([a-z]+_[a-z_]+)`/g)].map(m => m[1]).filter(w => writes.includes(w));
+    assert.deepEqual([...new Set(named)], ["create_task"], "the only HashOps write security may name is create_task");
+    assert.equal(frontmatter(readFileSync(join(root, "agents", "security-auditor.md"), "utf8")).tools, "Read, Grep, Glob");
+    for (const [area, letter] of [["Access", "A"], ["Input", "I"], ["Data", "D"], ["Delivery", "S"]]) {
+      assert.match(text.replace(/\s+/g, " "), new RegExp(`in parallel: .*${area}`), `the skill starts ${area}`);
+      const section = checks.split(new RegExp(`^## ${area}: `, "m"))[1]?.split(/^## /m)[0] ?? "";
+      const ids = [...section.matchAll(/^- \*\*([A-Z]\d+) /gm)].map(m => m[1]);
+      assert.ok(ids.length > 0, `${area} has checks`);
+      assert.deepEqual(ids, ids.map((_, i) => `${letter}${i + 1}`), `${area}'s ids run in order`);
+    }
+    for (const line of checks.split("\n").filter(l => /`gitleaks /.test(l))) assert.match(line, /--redact/, "gitleaks always hides the value");
   });
   for (const file of agentFiles)
     it(`agents/${file} follows the rules`, () => checkDoc(join(root, "agents", file), file.replace(/\.md$/, ""), { maxLines: 250 }));

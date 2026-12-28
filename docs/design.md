@@ -14,8 +14,8 @@ those tickets in the project's own codebase, verifies its own work, and keeps th
 in step. Every change is reviewed by a human developer before it ships.
 
 It is not a CTO and it is not autonomous. It runs on a developer's own machine, inside a Claude
-Code session that the developer is driving. It never commits, pushes or deploys. The developer
-reviews the diff in VS Code, commits, pushes and opens the PR.
+Code session that the developer is driving. It never pushes or deploys, and commits
+only on the developer's word (§9). The developer reviews the diff, pushes and opens the PR.
 
 The team improves it. Teammates report gaps from inside the session where they hit them (§12),
 and the maintainer folds those reports into the skills. Hashsmith gets better at "the Hashlogics
@@ -69,7 +69,7 @@ most 60 lines). They apply at every step of every skill.
    secrets. Follow the project's existing pattern. If there is none, stop and ask.
 9. **One project per session.** Work only in the repo the session started in, and only on that
    project's HashOps data (§10).
-10. **Git: branch creation only.** Hashsmith may create a branch and nothing else (§9).
+10. **Git: an `ai/*` branch, and a commit when asked.** Nothing else (§9).
 11. **Capture lessons at checkpoints, not mid-task.** At handoff, at sync and at the end of a
     session, offer to record any corrections (§12).
 
@@ -97,10 +97,12 @@ hashsmith/
 │   ├── qa/SKILL.md
 │   ├── triage/SKILL.md         a production bug to a root cause and a ticket
 │   ├── quality/SKILL.md        lint, Sonar and coverage findings to a few tickets
+│   ├── security/SKILL.md       security audit of the code, any stack: private report, then tickets
 │   ├── review/SKILL.md         read-only review of a branch or a ticket's work, outside a ticket flow
 │   └── feedback/SKILL.md
 ├── agents/
 │   ├── code-investigator.md    read-only code research for intake and triage
+│   ├── security-auditor.md     one area of a security audit, read-only
 │   └── diff-reviewer.md        fresh-eyes review of a diff against the ticket's acceptance criteria
 ├── hooks/
 │   ├── hooks.json
@@ -285,7 +287,7 @@ for one made each start slower.
 
 ### One uncommitted batch at a time
 
-Hashsmith never commits, so switching to a new branch would carry the previous ticket's
+Hashsmith does not commit on its own, so switching to a new branch would carry the previous ticket's
 uncommitted changes along with it. `work` therefore starts a new branch only on a clean working
 tree. If the tree is dirty, it asks the developer to commit the previous batch first, or to add
 the new ticket to the current branch as part of the same group.
@@ -658,7 +660,9 @@ it for UI tickets.
 
 Collects the design sources in precedence order (§11), builds from the project's primitives,
 screenshots at 1440 and 390 wide with Playwright (outside the repo), and critiques and fixes for at
-most three rounds. It reports the sources used, the screenshots and the gaps left.
+most three rounds. It reports the sources used, the screenshots and the gaps left. With `qa.mode`
+`code` it opens no browser and starts no server (HSM-41): the critique reads the code, and the visual
+check is reported as skipped, never as a pass.
 
 ### `triage`
 
@@ -685,6 +689,26 @@ findings by the change that would fix them, not by rule or file, ranks them by w
 nobody does it and how often that code changes, reads the code behind each group, checks the board,
 and proposes at most **five** tickets, created after one yes. Five, because a tool's full list is
 what teams already ignore. It fixes nothing: `work` does. No new HashOps tool is needed.
+
+### `security`
+
+**Use when:** the developer wants the code audited for security flaws, whatever the stack (decided
+2026-12-28). `/hashsmith:security [area]`.
+
+It maps the stacks and every entry point, runs the CLI's `secret-scan` and the scanners already on the
+machine, starts one read-only `security-auditor` per area of `reference/security-checks.md` (Access,
+Input, Data, Delivery), checks what they claim in the code itself, and writes one report.
+
+**Decisions.**
+- **Two lists.** Confirmed needs the path from a caller to the harm, read at both ends; the rest is
+  "needs a human check". One mixed list buries the real ones; confirmed only would hide doubts.
+- **The report stays on the developer's machine;** tickets come after one yes, for confirmed critical
+  and high flaws, and say what to fix, not how to use it: everyone on the project reads the board.
+- **Only scanners that are there.** A missing one is "not checked" with its install command.
+- **Code only.** Hosted settings become a list for a person; nothing is tried on a running app.
+- **Every check has an id and a result,** so "not checked" cannot pass for "clear", and it never calls
+  a project secure.
+- **`secret-scan` is in the CLI** because a model that greps for keys prints them into the session.
 
 ### `feedback`
 
@@ -845,12 +869,24 @@ guarded on an old branch without the file (`~/.hashsmith/sessions/`). A project'
 
 | Hook | Matcher | Behaviour |
 | --- | --- | --- |
-| `git-guard.mjs` | PreToolUse Bash | **ask** for `git switch -c ai/*` and `git switch ai/*`. **Deny** every other git write: `add`, `commit`, `push`, `pull`, `stash`, `reset`, `restore`, `checkout`, `merge`, `rebase`, `cherry-pick`, `revert`, `rm`, `mv`, `clean`, `tag`, `branch -d/-D/-m/-M`, `update-index`, `apply --index/--cached`. Read-only git and `git fetch` are allowed |
+| `git-guard.mjs` | PreToolUse Bash | **ask** for `git switch -c ai/*` and `git switch ai/*`, and for a commit whose files are named after `--` (with `add -N` for new ones). **Deny** every other git write: any wider or rewriting `add` or `commit`, `push`, `pull`, `stash`, `reset`, `restore`, `checkout`, `merge`, `rebase`, `cherry-pick`, `revert`, `rm`, `mv`, `clean`, `tag`, `branch -d/-D/-m/-M`, `update-index`, `apply --index/--cached`. Read-only git and `git fetch` are allowed |
 | `env-guard.mjs` | PreToolUse Read, Bash | **Deny** reading `.env*` (except `.env.example`). **Ask** before anything that touches a real environment: `supabase db push`, `supabase functions deploy`, `supabase secrets set`, `supabase link`, `prisma migrate deploy`, `alembic upgrade` outside compose, `vercel --prod`, `scripts/tenant/*`, `scripts/ops/*` |
 | `hashops-scope.mjs` | PreToolUse `mcp__.*` | See §10. **Allows without a prompt** (2026-12-23) this project's own routine writes: `create_task` on its board, and `update_task`, `move_task` and `comment_on_task` by its own `task_code`, into lists `hashsmith.json` names |
 | `health-pin.mjs` | PostToolUse `start_health_report`, `get_checklist_instance` (Hashsmith's connection) | Records, per session, the health report's checklist and its item ids for `hashops-scope.mjs`. See §10 |
 | `config-guard.mjs` | PreToolUse Write, Edit on `hashsmith.json` | See §5 |
 | `session-start.mjs` | SessionStart | Loads `reference/conduct.md`, checks the scope, shows what's new since the last version this person saw (stored in `~/.hashsmith/last_seen_version`) |
+
+**Commits (decided 2026-12-29).** Hashsmith used to never commit. In practice the developer copied its
+message into VS Code and pressed the button: a stop that added work and no safety, since the safety is
+seeing the change and saying yes. Now it commits on the developer's word for that change:
+- **The hook asks every time,** and shows the subject and the number of files, whatever the skill said.
+- **Files are named one by one,** never a folder, a pattern or "all", so other edits stay out; with the
+  paths given, git leaves whatever else is staged alone.
+- **No amend, no `--no-verify`, no `-c`:** nothing is rewritten and the project's commit hooks run.
+- **The message goes through a file,** never the command line: it can carry ticket text.
+- **`repo.commits` `never`** keeps the old way. A project's or a person's own deny still wins.
+- **Push stays denied.** A commit can be undone on the developer's machine; a push is seen by others and
+  can start a deploy.
 
 **Project settings change.** `.claude/settings.json` in hashops, and in projects generated by the
 starter-kit, denies `git switch *`. That deny beats the plugin's ask. Each project moves
@@ -1147,7 +1183,7 @@ mirrors the app's form and RLS; edits and deletes stay in the app.
 
 Releases so far: 0.2.0 shipped phase 1, 0.3.0 phase 2 plus `next` and `design`, 0.4.0 `qa`
 from phase 4, 0.5.0 `feedback` and the Hashsmith board from phase 3, and 0.14.0 `triage` from phase 4, with
-`quality` and `work`'s speeds. `release` is still to come.
+`quality` and `work`'s speeds; 0.15.0 added `security`. `release` is still to come.
 
 ## 16. Decisions on the former open questions (2026-10-27)
 

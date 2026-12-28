@@ -19,7 +19,7 @@ a token or an email (`config-guard.mjs` blocks them). Validate after every write
     "lists": { "todo": "…", "in_progress": "…", "review": "…", "qa": "…", "done": "…" },
     "ai_tag": "hashsmith"
   },
-  "repo": { "base_branch": "dev", "branch_policy": "managed" },  // base: what ai/* branches are cut from and PRs target; policy: managed | current | confirm
+  "repo": { "base_branch": "dev", "branch_policy": "managed", "commits": "ask" },  // base: what ai/* branches are cut from and PRs target; policy: managed | current | confirm; commits: ask | never
   "qa": { "base_url": "http://localhost:8080", "mode": "browser" },  // mode: browser | code | "" (ask)
   "sonar": { "project_key": "hashlogics_hashops" },
   "sentry": { "project": "…" },
@@ -131,6 +131,7 @@ JWTs, `sk_`, `ghp_`, `xox[abp]-` and `-----BEGIN` patterns; learned key names co
 | `hashops.ai_tag` | `hashsmith`, created with `create_project_tag` when `list_project_tags` lacks it, or by a project lead when the session lacks that tool |
 | `board.mode` | `hashops` when the repository's HashOps project is found; asked when it is not |
 | `repo.base_branch` | the PR target in the project's CLAUDE.md, else `git rev-parse --abbrev-ref origin/HEAD`; asked when that fails or the two disagree |
+| `repo.commits` | asked once: `ask` (default; `""` or missing means ask) lets Hashsmith commit a finished change after the developer's yes, `never` leaves commits to them. It never pushes |
 | `repo.branch_policy` | asked once: `managed` (default; `""` or missing means managed), `current` or `confirm` |
 | `qa.base_url` | `http://localhost:<port>` from the dev script in `package.json` or the dev-server config (for example the Vite `server.port`); asked when neither names a port; `""` with `qa.mode` `code` |
 | `qa.mode` | `code` when the project has no web UI (no dev server, nothing to open in a browser; `base_url` stays `""`), else `browser`; asked when unclear |

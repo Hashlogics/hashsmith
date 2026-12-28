@@ -112,6 +112,15 @@
             ""
           ],
           "default": "managed"
+        },
+        "commits": {
+          "description": "Whether Hashsmith may commit a finished change after the developer's yes; it never pushes.",
+          "enum": [
+            "ask",
+            "never",
+            ""
+          ],
+          "default": "ask"
         }
       },
       "required": [

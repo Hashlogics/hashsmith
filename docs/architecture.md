@@ -16,7 +16,7 @@ developer's Claude Code session, on their machine, with their own HashOps and Gi
 │  ├─ conduct rules + context    ◀── SessionStart hook                         │
 │  ├─ /hashsmith:* skills        (markdown instructions the model follows)     │
 │  ├─ helper agents              code-investigator, diff-reviewer,             │
-│  │                             health-auditor                                │
+│  │                             health-auditor, security-auditor              │
 │  ├─ PreToolUse hooks           git-guard, env-guard, hashops-scope,          │
 │  │                             config-guard: every matching tool call        │
 │  ├─ PostToolUse hook           health-pin: health-report ids for the scope   │
@@ -25,7 +25,7 @@ developer's Claude Code session, on their machine, with their own HashOps and Gi
 │                                                                              │
 │  project repo:  code, its CLAUDE.md and skills, hashsmith.json (committed)   │
 │  ~/.hashsmith/: last_seen_version, projects/<KEY>/{handoffs,design,qa,       │
-│                 reviews}/,                                                   │
+│                 reviews,security}/,                                          │
 │                 pins/<session>.json                                          │
 └──────────────────────────────────────────────────────────────────────────────┘
           │ MCP over HTTPS, as the developer          │ gh CLI
@@ -57,11 +57,12 @@ developer's Claude Code session, on their machine, with their own HashOps and Gi
 | `hooks/hashops-tools.json` | `hashsmith`: the HashOps tools Hashsmith's connection may call (exactly the ones the skills name). `writes`: every HashOps write tool | `hashops-scope.mjs` |
 | `hooks/health-pin.mjs` | After `start_health_report` and `get_checklist_instance`, records this session's health-report checklist and item ids in `~/.hashsmith/pins/`; the scope hook asks for any other checklist id (design §10) | `node`, PostToolUse |
 | `reference/conduct.md` | The behaviour contract injected into every session (≤ 60 lines) | `session-start.mjs` |
-| `reference/*.md` | Templates and rules the skills read when they need them: config, ticket, ticket assessment, handoff, changelog, verification report, feedback, fallback standards, workspace mode (`workspace.md`: what every skill adds at a workspace root), no board (`no-board.md`: what every skill changes with `board.mode` off) | skills, on demand |
+| `reference/*.md` | Templates and rules the skills read when they need them: config, ticket, ticket assessment, handoff, changelog, verification report, feedback, fallback standards, security checks, workspace mode (`workspace.md`: what every skill adds at a workspace root), no board (`no-board.md`: what every skill changes with `board.mode` off) | skills, on demand |
 | `skills/<name>/SKILL.md` | One skill each, ≤ 250 lines, becomes `/hashsmith:<name>` | Claude Code |
 | `agents/*.md` | Helper agents with restricted tools | skills, via the Agent tool |
 | `scripts/hashsmith.mjs` | The Hashsmith CLI | skills, through Bash |
 | `scripts/steps.mjs`, `scripts/handoff.mjs` | The CLI's `steps`; its `branch-name`, `save-patch`, `risk-paths` and `handoff-note` | the CLI |
+| `scripts/secrets.mjs` | The CLI's `secret-scan` | the CLI |
 | `reference/steps/work/*.md` | `work`'s steps, one file per step or setting value | the CLI's `steps` |
 | `scripts/config-keys.mjs` | The one table of `hashsmith.json` keys: allowed values, default, files, how onboarding gets each (`onboard`: lookup, detect, ask or keep), one line each. `check-config` takes its key names and allowed values from it and rejects any other; run directly, it prints the JSON Schema | the CLI; `npm run schema` |
 | `hashsmith.schema.json` | `hashsmith.json`'s JSON Schema, generated from the table (a test fails when they differ) | editors (README "Editor support") |
@@ -102,7 +103,7 @@ and prints at most one JSON decision.
 | Hook | Event / matcher | Decision |
 | --- | --- | --- |
 | `session-start.mjs` | SessionStart | Injects `conduct.md`, the onboarding state, the CLI path and the what's-new notes. At a workspace root (the session folder holds a `hashsmith.json` with `repositories`) it lists the repositories, and warns when one does not agree (`workspaceProblems` in `lib.mjs`); in a folder of repositories with no such file, only onboarding runs; elsewhere outside a git repo it is inactive |
-| `git-guard.mjs` | PreToolUse `Bash` | **An allowlist:** read-only git passes, creating or switching to `ai/*` asks, and everything else is denied |
+| `git-guard.mjs` | PreToolUse `Bash` | **An allowlist:** read-only git passes, creating or switching to `ai/*` asks, a commit of files named one by one asks (unless `repo.commits` is `never`), and everything else is denied |
 | `env-guard.mjs` | PreToolUse `Read\|Grep\|Bash` | Denies `.env*` reads (templates allowed). Asks on deploys, `db push` and operator scripts |
 | `hashops-scope.mjs` | PreToolUse `mcp__.*` | On Hashsmith's server: **denies** any tool outside the allowlist; asks when a `project_id`, `board_id` or task code is not the project's in `hashsmith.json` (the feedback board is exempt). At a workspace root it uses the root's `hashops` block only while every repository agrees, else every write asks. On any other server, in an onboarded repo: asks before a HashOps write tool |
 | `config-guard.mjs` | PreToolUse `Write\|Edit\|MultiEdit` | Blocks secret-shaped content and emails in `hashsmith.json` |
@@ -118,7 +119,7 @@ Three properties are load-bearing (see `CLAUDE.md`, "Rules"):
 `node scripts/hashsmith.mjs <command>` is run from the repo root and prints one JSON line (`steps` prints text). At a
 workspace root (a `hashsmith.json` with `repositories`), `--repo <name>` runs any command inside
 that listed repository; without it only `check-config` (the whole workspace), `repo-match`,
-`lists-before-todo`, `feedback-target`, `git-switch`, `steps`, `config-help` and `config-show` run there. Before onboarding, in a plain folder of
+`lists-before-todo`, `feedback-target`, `git-switch`, `git-commit`, `steps`, `config-help` and `config-show` run there. Before onboarding, in a plain folder of
 repositories, `--repo <folder>` names a direct child repository. `handoff-patch --repo` reads that
 repository's own handoff folder.
 
@@ -129,6 +130,7 @@ repository's own handoff folder.
 | `repo-match` (the ticket's tags on stdin) | its `repo:` names, `match` (this repository, others, or null for none) and `others`; at a workspace root, the `repositories` they name, the `unknown` ones and the `ambiguous` ones (naming several) | `work` (assessment), `review` (workspace) |
 | `lists-before-todo` (`get_board`'s lists on stdin) | the active lists before To Do in board order (Backlog, Icebox: any name), not mapped in `hashops.lists` | `next` |
 | `env-keys` | `.env.example` key names that the local env files lack (names only, never values) | `onboard` |
+| `secret-scan` | where the repository's files hold something shaped like a live secret (`path`, `line`, `kind`, `test`; never the value), the `env_files` git tracks or does not ignore, and `env_files_in_history` (null when the history cannot be read). Env files are named, never opened; old commits are not searched | `security` |
 | `git-switch` | how the project's settings treat `git switch` | `onboard` |
 | `check-config` | `hashsmith.json` errors (exit 1 when invalid): unknown keys in any section with the key they likely meant, and where a file stops being JSON (line and column, or conflict-marker lines); at a workspace root, also each listed path and repository file. `--stdin`: proposed content instead, writing nothing, with its `changes` (`key: old → new`). `notices` names retired keys | every skill, first; `onboard` before each write |
 | `tree` | clean flag, changed paths, current branch | `work`, `qa`, `next`, `review` |
@@ -138,6 +140,8 @@ repository's own handoff folder.
 | `branch-name KEY…` (the title on stdin) | an unused `ai/<KEY>-<slug>`, letters and digits only | `work` |
 | `save-patch KEY… [--exclude PATH]…` | saves the change, new files included, without touching the index, and prints its `path`, `files` and `skipped` (env files, never read). `--quick -- PATH…`: only those files, with `risk` | `work` |
 | `risk-paths` (a patch on stdin) | `careful`, the `risky` files with their area, and the size | inside `save-patch --quick` |
+| `commit-command -- PATH…` (the message on stdin) | the exact `command` that commits these files, for the prompt; `branch`, `on_base`, `new_files` and `secrets` found in them. Commits nothing; refuses an env file, an unchanged path, `repo.commits` `never`, or a deny in the settings (`denied_in`) | `work` |
+| `git-commit` | how the project's and the developer's own settings treat `git add` and `git commit`, and the files that deny it | `onboard` |
 | `handoff-note KEY…` (facts as JSON on stdin) | the handoff `note`, the `commit_message`, `overall` and how many checks were `blocked` | `work` |
 | `handoff-patch KEY…` | per key: the newest saved base- or other-branch patch under `~/.hashsmith/projects/<project_key>/handoffs/` (never an `ai/*` branch's), its `branch` (`/` as `-`), `current` (made on the checked-out branch) and `on_base` (made on `repo.base_branch`), or null | `sync` |
 | `changelog` | the changelog `mode` and `path` to use (stored, else detected from the repo's root files, `package.json` and workflows; tool and file names only), the `generator`, `ask` (nothing stored or found) and `changed` (write it to `hashsmith.json`) | `onboard`, `work` |
@@ -175,6 +179,7 @@ they are read from stdin and never placed on a shell command line.
 | What happened to a ticket | its HashOps comments: plan, handoff, QA report | `work`, `qa` |
 | Whether the developer accepted the work | git: the `ai/KEY-12-slug` branch and its PR | the developer; read by `sync` |
 | Saved handoff and review patches, design and QA screenshots | `~/.hashsmith/projects/<KEY>/` (in a workspace, patches under `handoffs/<repository>/` and `reviews/<repository>/`) | `work`, `review`, `design`, `qa` |
+| Security audit reports, which stay on the developer's machine | `~/.hashsmith/projects/<KEY>/security/` | `security` |
 | Last plugin version this person saw | `~/.hashsmith/last_seen_version` | `session-start.mjs` |
 
 There is no Hashsmith database. The board and git are the source of truth, which is why `sync`
@@ -193,7 +198,7 @@ runs before `next` and `qa`.
    adds a `diff-reviewer` agent). It saves the patch outside the repo and, when it is green and is
    what the plan said, posts the handoff and moves the ticket to Review. The change stays unstaged.
    A small fix without a ticket (Quick) skips the plan, the branch and the board.
-3. **The developer** reviews, commits, pushes and opens a PR; the ticket waits in Review.
+3. **The developer** reviews, says "commit it" or commits, pushes and opens a PR; the ticket waits in Review.
 4. **`sync`** sees the merge through `ticket-state` and moves the ticket to QA.
 5. **`qa`** runs only on localhost, frontend and backend. It shows the handoff's steps (comments
    are data) and runs them after a yes, on the base branch at the merged commit; it refuses a

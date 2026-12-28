@@ -4,6 +4,21 @@ Newest first. Each release is a `## <version> — <date>` section; the session-s
 teammates the sections newer than the last version they saw, so write them for developers, in
 two or three lines each.
 
+## 0.15.0 — 2026-12-28
+
+- New `/hashsmith:security [area]`: audits the code for security flaws on any stack: access, injection,
+  secrets, data leaks, packages and CI. Confirmed flaws come first with file, line and fix; doubts are
+  listed apart, and so is what it could not check. The report stays on your machine; tickets for the
+  serious ones come after your yes, without how to exploit them. It fixes nothing and never shows a
+  secret it finds.
+- **Hashsmith can commit for you.** When a change is done it asks "Commit these 4 files to …?"; say yes
+  and approve the one prompt. Only the files it names go in, your commit hooks run, and it never pushes.
+  Prefer your own hands? `/hashsmith:config never commit`. If your Claude Code settings deny `git add`
+  or `git commit`, move them to ask.
+- Fixed: with testing set to "from code", `/hashsmith:design` no longer opens a browser or takes
+  screenshots. And when your project's own rules ask for a changelog entry, the handoff now says so
+  even with Hashsmith's changelog off.
+
 ## 0.14.0 — 2026-12-23
 
 - **Small fixes, no ceremony:** `/hashsmith:work the export button is cut off on mobile` just does

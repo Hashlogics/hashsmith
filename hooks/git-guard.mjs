@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// PreToolUse(Bash): Hashsmith's only git write is creating or switching to an ai/* branch, and that
-// asks first. Everything else that changes git state is denied (design §9). The check is an
-// allowlist of read-only commands, so a git write nobody thought of is denied too. The developer
-// reviews, stages, commits and pushes; the index is theirs. Outside Hashsmith projects it has no
-// opinion: the project's own permissions decide.
-import { commands, decide, inProject, isMain, run } from "./lib.mjs";
+// PreToolUse(Bash): Hashsmith's only git writes are creating or switching to an ai/* branch, and
+// committing files named one by one. Both ask first, every time. Everything else that changes git
+// state is denied (design §9). The check is an allowlist, so a git write nobody thought of is denied
+// too. Outside Hashsmith projects it has no opinion: the project's own permissions decide.
+import { readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { commands, decide, inProject, isMain, projectDir, readConfig, repoRoot, run } from "./lib.mjs";
 
 // Options that come before the subcommand; the ones in TAKES_VALUE consume the next token.
 const TAKES_VALUE = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix", "--config-env"]);
@@ -43,7 +45,24 @@ function parseGit(tokens) {
     const t = tokens[i];
     i += TAKES_VALUE.has(t) ? 2 : 1;
   }
-  return i < tokens.length ? { sub: tokens[i], args: tokens.slice(i + 1) } : null;
+  return i < tokens.length ? { sub: tokens[i], args: tokens.slice(i + 1), globals: tokens.slice(1, i) } : null;
+}
+
+/** The files a commit (or the `add -N` before it) names, or why it is refused: only options that
+ *  neither widen it nor skip a check, then `--` and every file by its own name. */
+function namedFiles(sub, args, globals) {
+  if (globals.some((g, i) => g !== "-C" && globals[i - 1] !== "-C")) return { deny: "it may take no git option but -C, so no hook or setting is bypassed" };
+  const cut = args.indexOf("--");
+  const files = cut === -1 ? [] : args.slice(cut + 1);
+  if (!files.length) return { deny: "it must name its files after `--`, so nothing else goes in" };
+  const flags = args.slice(0, cut);
+  for (let i = 0; i < flags.length; i++) {
+    if (sub === "add" ? /^(-N|--intent-to-add)$/.test(flags[i]) : /^(-m|--message|-F|--file)$/.test(flags[i]) && ++i < flags.length) continue;
+    return { deny: `\`${flags[i] ?? sub}\` is not allowed (no -a, --all, --amend or --no-verify)` };
+  }
+  if (sub === "add" && !flags.length) return { deny: "it may only list new files (-N), never stage content" };
+  const wide = files.find(f => /[*?]/.test(f) || f.startsWith(":") || /(^|\/)\.{0,2}$/.test(f));
+  return wide === undefined ? { files } : { deny: `"${wide}" is not one file` };
 }
 
 const AI_BRANCH = /^ai\/[A-Za-z0-9][A-Za-z0-9._/-]*$/;
@@ -52,7 +71,7 @@ const AI_BRANCH = /^ai\/[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 export function judge(tokens) {
   const parsed = parseGit(tokens);
   if (!parsed) return "allow";
-  const { sub, args } = parsed;
+  const { sub, args, globals } = parsed;
   if (READ.has(sub)) return "allow";
   if (READ_IF[sub]?.(args)) return "allow";
 
@@ -64,20 +83,59 @@ export function judge(tokens) {
       return "ask";
     return `\`git switch\` is allowed only to create or switch to an ai/* branch (got "${args.join(" ")}").`;
   }
-  return `\`git ${sub}\` changes git state, and Hashsmith never does that: the developer reviews, stages, commits and pushes. Leave the change unstaged and tell them what to run, if anything.`;
+  if (sub === "add" || sub === "commit") {
+    const { deny } = namedFiles(sub, args, globals);
+    return deny ? `\`git ${sub}\`: ${deny}. Use the command that the Hashsmith CLI's commit-command prints.` : "ask";
+  }
+  return `\`git ${sub}\` changes git state, and Hashsmith never does that. Leave it to the developer and tell them what to run, if anything.`;
 }
 
 export function evaluate(event) {
   if (event.tool_name !== "Bash") return null;
   let ask = null;
+  let cwd = event.cwd || projectDir(event);
+  const at = p => resolve(cwd, String(p).replace(/^~(?=\/|$)/, homedir()));
   for (const tokens of commands(event.tool_input?.command)) {
+    if (tokens[0] === "cd") cwd = at(tokens.slice(1).find(t => !t.startsWith("-")) ?? "~");
     if (!/(^|\/)git$/.test(tokens[0])) continue;
     const verdict = judge(tokens);
     if (verdict === "allow") continue;
-    if (verdict === "ask") ask = tokens.join(" ");
-    else return decide("deny", verdict);
+    if (verdict !== "ask") return decide("deny", verdict);
+    const { sub, args, globals } = parseGit(tokens);
+    if (sub === "switch") {
+      ask ??= `create or switch to the branch with \`${tokens.join(" ")}\`. The working tree should be clean first (design §4).`;
+      continue;
+    }
+    const dir = globals.reduce((d, g, i) => (globals[i - 1] === "-C" ? resolve(d, g) : d), cwd);
+    // Any value but "ask" (or none) is a no, a misspelled one included.
+    if (![undefined, "", "ask"].includes(readConfig(repoRoot(dir) ?? dir)?.repo?.commits))
+      return decide("deny", "this project keeps commits to the developer (`repo.commits` in hashsmith.json). Show the commit message and stop.");
+    const { files } = namedFiles(sub, args, globals);
+    const folder = files.find(f => isFolder(join(dir, f)));
+    if (folder) return decide("deny", `\`git ${sub}\`: "${folder}" is a folder. Name each file, so nothing else goes in.`);
+    if (sub === "commit") ask = `commit ${files.length === 1 ? "this file" : `these ${files.length} files`}${subject(args, dir)}. Nothing is pushed.`;
+    else ask ??= "list new files for a commit.";
   }
-  return ask ? decide("ask", `create or switch to the branch with \`${ask}\`. The working tree should be clean first (design §4).`) : null;
+  return ask ? decide("ask", ask) : null;
+}
+
+const isFolder = path => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false; // a deleted file is committed by its name
+  }
+};
+
+/** The commit's subject line for the prompt, from -m or the -F file. */
+function subject(args, dir) {
+  const after = (...flags) => args[args.findIndex(a => flags.includes(a)) + 1];
+  try {
+    const text = args.some(a => a === "-F" || a === "--file") ? readFileSync(resolve(dir, after("-F", "--file")), "utf8") : after("-m", "--message");
+    return ` as "${text.trim().split("\n")[0].slice(0, 100)}"`;
+  } catch {
+    return "";
+  }
 }
 
 if (isMain(import.meta.url)) run(inProject(evaluate));

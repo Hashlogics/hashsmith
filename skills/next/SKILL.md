@@ -63,8 +63,8 @@ stop on uncommitted changes. Under `current`, choices 1 and 4 need no clean tree
    the base branch). It needs the
    local stack; say so when it is not running.
 3. **Finish a handoff:** tickets in Review whose branch has no PR yet, or an open one. Remind
-   the developer to review, commit, push and open a PR, or to get it merged; nothing for
-   Hashsmith to do until then.
+   the developer to review, commit (Hashsmith can, on their word), push and open a PR, or to get it
+   merged.
 4. **Work the next ticket:** `/hashsmith:work <KEY>` for the top To Do ticket, naming the next two
    as alternatives. When To Do is empty, the top ticket from the lists before To Do instead,
    naming its list and the next two: choosing any of them is the yes to `move_task` that ticket

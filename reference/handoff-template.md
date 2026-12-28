@@ -18,7 +18,7 @@ One JSON object. Values are plain text (`reference/ticket-template.md`'s rules: 
 | `left` | optional: migrations to apply, env values to set, the developer's own files left out of the patch, follow-ups noted but not done |
 | `pr` | `{title, body}`: two or three lines on what and why |
 | `commit` | `{type, scope?, summary, body}`: `type` is a conventional commit type; the body is one to four lines for git log |
-| `changelog` | the line below; leave it out in `off` mode |
+| `changelog` | the line below; in `off` mode, only when this change edits a changelog file |
 
 It prints `note`, `commit_message`, `overall` (red when any check fails) and `blocked`, how many
 checks could not run.
@@ -68,4 +68,6 @@ comment always carries it again, rewritten to cover the whole change.
 **Changelog line** (`reference/changelog.md`): `added under Unreleased — "<the line>"`, `skipped
 (<reason: refactor, already under Unreleased, …>)`, or in `commits` mode `built by <generator>
 from the commit message` ("the project's release tooling" when `changelog` prints no generator).
-With changesets: `add a changeset with "<the line>"`, also under `left`.
+With changesets: `add a changeset with "<the line>"`, also under `left`. In `off` mode there is no line,
+unless the change itself edits a changelog file by the project's own rule: then `added <the heading or
+line> to <file> (the project's rule)`, so nobody thinks the entry is missing.

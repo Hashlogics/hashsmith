@@ -46,7 +46,7 @@ describe("steps", () => {
     assert.doesNotMatch(text("current", "off"), /git switch --no-track/);
     assert.match(text("managed", "write"), /under `## Unreleased`/);
     assert.match(text("managed", "commits"), /builds it from the commit messages/);
-    assert.match(text("managed", "off"), /This project keeps none/);
+    assert.match(text("managed", "off"), /Hashsmith keeps none here/);
     assert.match(text("managed", ""), /Not settled for this project yet/);
   });
   it("names the repositories of each variant at a workspace root, and adds its rules", () => {

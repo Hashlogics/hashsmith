@@ -13,7 +13,7 @@ const SEEN = join(homedir(), ".hashsmith", "last_seen_version");
 const CLI = fileURLToPath(new URL("../scripts/hashsmith.mjs", import.meta.url));
 const NO_BOARD_GUIDE = fileURLToPath(new URL("../reference/no-board.md", import.meta.url));
 const WORKSPACE_GUIDE = fileURLToPath(new URL("../reference/workspace.md", import.meta.url));
-const CLI_COMMANDS = "repo-slug, project-candidates, lists-before-todo, repo-match, env-keys, git-switch, check-config, config-help, config-show, steps, tree, branch-keys, branch-name, ticket-state, save-patch, risk-paths, handoff-note, handoff-patch, feedback-target, changelog, changelog-check";
+const CLI_COMMANDS = "repo-slug, project-candidates, lists-before-todo, repo-match, env-keys, secret-scan, git-switch, git-commit, check-config, config-help, config-show, steps, tree, branch-keys, branch-name, ticket-state, save-patch, risk-paths, commit-command, handoff-note, handoff-patch, feedback-target, changelog, changelog-check";
 
 /** Outside a Hashsmith project the rules bind only Hashsmith's own work (design §9): a plain request
  *  there is none of its business, so the full text is not loaded. */

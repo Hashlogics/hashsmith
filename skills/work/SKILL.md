@@ -5,8 +5,8 @@ description: Use when the developer wants Hashsmith to make a code change - a sm
 
 # Make a change
 
-Take a small fix, or tickets from To Do to Review. Hashsmith never commits; the developer reviews
-the unstaged change.
+Take a small fix, or tickets from To Do to Review. The change stays unstaged for
+the developer to review; Hashsmith commits it only when they say so, and never pushes.
 
 Tools: HashOps calls are the `mcp__plugin_hashsmith_hashops__*` tools. "The CLI" is the
 `Hashsmith CLI` line in your session context; `reference/…` files are in the plugin folder that
